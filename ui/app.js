@@ -423,6 +423,7 @@ function renderSettings() {
     ? rd.risk
     : [
         { k: 'conservative', name: '稳健', desc: '防亏优先 · 稳健停手' },
+        { k: 'neutral', name: '中性', desc: '预估仓位 - 已投资' },
         { k: 'aggressive', name: '激进', desc: '高弹性 · 冲刺抢包' },
       ];
   const strategies = rd && rd.strategies && rd.strategies.length
@@ -432,7 +433,8 @@ function renderSettings() {
   const isVipStrategy = activeStrategy && (activeStrategy.target_tier === 'vip' || String(activeStrategy.name || '').includes('富豪场'));
   const riskDescFor = r => {
     if (r.k === 'conservative') return isVipStrategy ? '富豪 P25 控险 · 防亏优先' : '新贵容亏 15万 · 防亏优先';
-    if (r.k === 'aggressive') return isVipStrategy ? '富豪 P75 抢包 · 高弹性' : '新贵容亏 40~50万 · 冲刺抢包';
+    if (r.k === 'neutral') return '预估仓位 - 已投资';
+    if (r.k === 'aggressive') return isVipStrategy ? '富豪 P50 抢包 · 高弹性' : '新贵容亏 40~50万 · 冲刺抢包';
     return r.desc || '';
   };
 
@@ -630,7 +632,8 @@ function demoReady() {
     ],
     risk: [
       { k: 'conservative', name: '稳健', desc: '防亏优先 · 稳健停手', menu: '稳健防亏（新贵容亏15万 / 富豪P25控险）' },
-      { k: 'aggressive', name: '激进', desc: '高弹性 · 冲刺抢包', menu: '激进博包（新贵容亏40~50万 / 富豪P75抢包）' },
+      { k: 'neutral', name: '中性', desc: '预估仓位 - 已投资', menu: '中性估价（预估仓位 - 已投资）' },
+      { k: 'aggressive', name: '激进', desc: '高弹性 · 冲刺抢包', menu: '激进博包（新贵容亏40~50万 / 富豪P50抢包）' },
     ],
     prefs: { ocr_device: 'trt_rtx:0', risk_mode: 'conservative', topmost: true, game_overlay: true },
     strategies: [

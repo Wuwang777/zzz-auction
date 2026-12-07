@@ -1973,7 +1973,12 @@ class ValuationEngine:
                 notes.append('挽昼高阶锁值')
             if known_ratio < 0.48:
                 safety = max(0.45, safety - (0.48 - known_ratio) * 0.55)
-            if eff_tier == 'vip':
+            if risk_mode == 'neutral':
+                invested = rule.entry_fee + spent_now
+                raw_cap = max(0.0, ev_total - invested)
+                if hard_floor > invested:
+                    raw_cap = max(raw_cap, hard_floor - invested)
+            elif eff_tier == 'vip':
                 if risk_mode == 'aggressive':
                     vip_s_boost, vip_std_k, vip_tol_lo, vip_tol_hi = 0.04, 0.18, 1000000.0, 1350000.0
                 else:

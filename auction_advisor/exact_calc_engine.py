@@ -668,13 +668,16 @@ def evaluate_exact_calc(
 
     # Map risk_mode to exact quote style:
     #   conservative -> min(projected_center, p25) - costs - 1
-    #   aggressive   -> max(projected_center, p75) - costs - 1
-    if risk_mode == "aggressive":
-        target_val = max(projected_center, p75)
+    #   neutral      -> projected_center - costs (预估仓位 - 已投资)
+    #   aggressive   -> max(projected_center, p50) - costs
+    if risk_mode == "neutral":
+        raw_cap = max(0.0, projected_center - costs)
+    elif risk_mode == "aggressive":
+        target_val = max(projected_center, p50)
+        raw_cap = max(0.0, target_val - costs)
     else:
         target_val = min(projected_center, p25)
-
-    raw_cap = max(0.0, target_val - costs - 1.0)
+        raw_cap = max(0.0, target_val - costs - 1.0)
     confirmed = float(cm.confirmed_value(calc_state.tiles, calc_state.facts))
     if limits and limits[0] is not None:
         confirmed = max(confirmed, float(limits[0]))

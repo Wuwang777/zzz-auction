@@ -100,7 +100,7 @@ class StrategyProfileTests(unittest.TestCase):
             self.assertIn("1207", keys)
             self.assertIn("exact_calc", keys)
             self.assertEqual(payload["prefs"]["strategy_id"], "1207")
-            self.assertEqual([r["k"] for r in payload["risk"]], ["conservative", "aggressive"])
+            self.assertEqual([r["k"] for r in payload["risk"]], ["conservative", "neutral", "aggressive"])
 
     def test_exact_calc_weights_and_formulas(self):
         w = load_item_weights(str(default_weights_path()))
@@ -143,14 +143,18 @@ class StrategyProfileTests(unittest.TestCase):
         }
         clues = ["所有Z级藏品的总数量为1件。", "所有S级藏品的总数量为5件。"]
         r_cons = engine.evaluate_board(state, clues, agent_mode="miyabi", max_round=3, tier="vip", risk_mode="conservative")
+        r_neu = engine.evaluate_board(state, clues, agent_mode="miyabi", max_round=3, tier="vip", risk_mode="neutral")
         r_agg = engine.evaluate_board(state, clues, agent_mode="miyabi", max_round=3, tier="vip", risk_mode="aggressive")
         r_agg2 = engine.evaluate_board(state, clues, agent_mode="miyabi", max_round=3, tier="vip", risk_mode="aggressive")
         # Deterministic evaluation
         self.assertEqual(r_agg["ev_total"], r_agg2["ev_total"])
         self.assertEqual(r_agg["max_bid"], r_agg2["max_bid"])
         self.assertEqual(r_agg["strategy_id"], "exact_calc")
-        # Style monotonicity: conservative <= aggressive
-        self.assertLessEqual(r_cons["raw_cap"], r_agg["raw_cap"])
+        # Style monotonicity: conservative <= neutral <= aggressive
+        self.assertLessEqual(r_cons["raw_cap"], r_neu["raw_cap"])
+        self.assertLessEqual(r_neu["raw_cap"], r_agg["raw_cap"])
+        # Neutral cap == ev_total - invested (entry_fee + spent)
+        self.assertAlmostEqual(r_neu["raw_cap"], max(0.0, r_neu["ev_total"] - (100000 + 20000)), delta=1.0)
         # Recovery price > ev_total
         dc = r_agg["dark_components"]
         self.assertGreater(dc["recovery_price"], r_agg["ev_total"])

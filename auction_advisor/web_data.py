@@ -9,6 +9,7 @@ from .tier_rules import get_tier_rule
 # 界面用的紧凑描述（完整文案在 menu 字段里，供悬停提示）
 RISK_SHORT = {
     "conservative": "防亏优先 · 稳健停手",
+    "neutral": "预估仓位 - 已投资",
     "aggressive": "高弹性 · 冲刺抢包",
 }
 

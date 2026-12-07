@@ -372,10 +372,10 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   background:var(--bg3);color:var(--tx3);font-family:var(--num);
 }
 .opt.on .tagx{background:var(--acc);color:var(--acc-ink);font-weight:700}
-.seg2{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
-.seg2 .opt{flex-direction:column;align-items:flex-start;gap:5px;padding:9px 10px}
-.seg2 .opt .rd{display:none}
-.seg2 .opt .tx b{font-size:12px}
+.seg3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.seg3 .opt{flex-direction:column;align-items:flex-start;gap:5px;padding:9px 10px}
+.seg3 .opt .rd{display:none}
+.seg3 .opt .tx b{font-size:12px}
 .toggles{display:flex;flex-direction:column;gap:6px}
 .tg{
   display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:8px;
@@ -436,6 +436,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   .metric .val{font-size:22px}
   .kpi .val{font-size:19px}
   .facts{grid-template-columns:repeat(2,1fr)}
-  .seg2{grid-template-columns:1fr}
+  .seg3{grid-template-columns:1fr}
   .brand .name{display:none}
 }

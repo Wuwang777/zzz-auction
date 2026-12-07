@@ -13,9 +13,13 @@ RISK_PRESETS = {
         "short": "稳健",
         "menu": "稳健防亏（新贵容亏15万 / 富豪P25控险）",
     },
+    "neutral": {
+        "short": "中性",
+        "menu": "中性估价（预估仓位 - 已投资）",
+    },
     "aggressive": {
         "short": "激进",
-        "menu": "激进博包（新贵容亏40~50万 / 富豪P75抢包）",
+        "menu": "激进博包（新贵容亏40~50万 / 富豪P50抢包）",
     },
 }
 OCR_CPU_THREADS = 4
