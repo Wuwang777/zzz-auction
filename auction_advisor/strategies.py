@@ -120,7 +120,7 @@ def default_strategy_profile() -> StrategyProfile:
     return StrategyProfile(
         id=DEFAULT_STRATEGY_ID,
         name="内置兜底策略",
-        desc="策略文件缺失时按 2026-12-05 原版规则兜底",
+        desc="策略文件缺失时使用内置默认规则兜底",
         updated_at="2026-12-05",
         tiers={"mid": MID_RULE, "vip": VIP_RULE},
         valuation=ValuationParams(

@@ -691,7 +691,7 @@ def evaluate_exact_calc(
         cap_cells, used_cells, hidden, empty_rng = space_info
         if hidden is not None and hidden[1] == 0:
             # 全部轮廓已知（如雅 R3+ 显示 S/Z 轮廓、蕾米埃尔 R4 全场可见）：
-            # 原版把剩余暗格藏品数压到 0，界面上没有「未见藏品」。
+            # 剩余暗格藏品数压到 0，界面上没有「未见藏品」。
             eff_unk = 0.0
             known_ratio = 1.0
         else:
@@ -724,7 +724,7 @@ def evaluate_exact_calc(
         notes.append("已排冲突线索")
 
     clue_impacts: List[str] = [
-        f"原版计算器[{caption}] 中心 {projected_center / 10000:.1f}万 | P10~P90 {p10 / 10000:.0f}~{p90 / 10000:.0f}万 | 可证下限 {confirmed / 10000:.0f}万"
+        f"精确组合引擎[{caption}] 中心 {projected_center / 10000:.1f}万 | P10~P90 {p10 / 10000:.0f}~{p90 / 10000:.0f}万 | 可证下限 {confirmed / 10000:.0f}万"
     ]
     if fq.recovery is not None:
         clue_impacts.append(f"落拍回本成交价 ≥ {fq.recovery:,} | 下沿保本上限 {fq.conservative or 0:,}")
