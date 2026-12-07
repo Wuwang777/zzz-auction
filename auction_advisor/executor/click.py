@@ -3,9 +3,11 @@
 import ctypes
 import ctypes.wintypes as wt
 import logging
+import math
+import random
 from dataclasses import replace
 from threading import Lock
-from time import monotonic
+from time import monotonic, sleep
 
 import numpy as np
 from mss.exception import ScreenShotError
@@ -54,6 +56,88 @@ def _f4_pressed():
 def _target_point(bounds, hint):
     x1, y1, x2, y2 = screen_hint_rect(bounds, hint)
     return wt.POINT(round((x1 + x2) / 2), round((y1 + y2) / 2))
+
+
+def _jittered_target_point(bounds, hint, rng=None):
+    """在目标按钮中心附近加入轻微随机偏移，避免每次点击完全重合在同一像素。"""
+    x1, y1, x2, y2 = screen_hint_rect(bounds, hint)
+    cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+    rx = max(0.0, (x2 - x1) * 0.14)
+    ry = max(0.0, (y2 - y1) * 0.14)
+    gen = rng or random
+    return wt.POINT(
+        round(cx + gen.uniform(-rx, rx)),
+        round(cy + gen.uniform(-ry, ry)),
+    )
+
+
+def _bezier_path(start, end, *, steps=None, rng=None):
+    """生成从 start 到 end 的三阶贝塞尔拟真鼠标轨迹（缓入缓出）。"""
+    x0, y0 = float(start[0]), float(start[1])
+    x3, y3 = float(end[0]), float(end[1])
+    dx, dy = x3 - x0, y3 - y0
+    dist = math.hypot(dx, dy)
+    if dist < 2.0:
+        return [(round(x3), round(y3))]
+
+    gen = rng or random
+    if steps is None:
+        steps = max(10, min(28, int(round(dist / 28.0)) + 8))
+
+    # 垂直于起点→终点的单位法向量，用于构造自然弧度控制点
+    nx, ny = -dy / dist, dx / dist
+    arc = min(dist * 0.25, 110.0)
+    side = gen.choice((-1.0, 1.0))
+    offset1 = side * gen.uniform(0.25, 0.9) * arc
+    offset2 = side * gen.uniform(0.15, 0.7) * arc
+
+    t1 = gen.uniform(0.22, 0.38)
+    t2 = gen.uniform(0.62, 0.80)
+    x1 = x0 + dx * t1 + nx * offset1
+    y1 = y0 + dy * t1 + ny * offset1
+    x2 = x0 + dx * t2 + nx * offset2
+    y2 = y0 + dy * t2 + ny * offset2
+
+    points = []
+    for i in range(1, steps + 1):
+        u = i / steps
+        # smoothstep 缓入缓出：起手加速，接近目标时减速
+        t = u * u * (3.0 - 2.0 * u)
+        mt = 1.0 - t
+        px = mt * mt * mt * x0 + 3.0 * mt * mt * t * x1 + 3.0 * mt * t * t * x2 + t * t * t * x3
+        py = mt * mt * mt * y0 + 3.0 * mt * mt * t * y1 + 3.0 * mt * t * t * y2 + t * t * t * y3
+        if i < steps:
+            px += gen.uniform(-0.8, 0.8)
+            py += gen.uniform(-0.8, 0.8)
+        else:
+            px, py = x3, y3
+        points.append((round(px), round(py)))
+    return points
+
+
+def _move_cursor_bezier(rect, target, *, rng=None):
+    """沿三阶贝塞尔曲线平滑移动鼠标至目标点；若窗口离开前台或触发 F4 立即中止。"""
+    cur = wt.POINT()
+    if not user32.GetCursorPos(ctypes.byref(cur)):
+        return bool(user32.SetCursorPos(target.x, target.y))
+    start = (cur.x, cur.y)
+    end = (target.x, target.y)
+    dist = math.hypot(end[0] - start[0], end[1] - start[1])
+    path = _bezier_path(start, end, rng=rng)
+    gen = rng or random
+    total_duration = min(0.16, max(0.035, dist / 3200.0 + gen.uniform(0.015, 0.035)))
+    step_delay = total_duration / max(1, len(path))
+    for px, py in path:
+        if (
+            not is_game_foreground(rect)
+            or _f4_pressed()
+            or user32.GetAsyncKeyState(0x01) & 0x8000
+        ):
+            return False
+        if not user32.SetCursorPos(px, py):
+            return False
+        sleep(step_delay * gen.uniform(0.7, 1.3))
+    return True
 
 
 def capture_action_patches(image, bounds, hint):
@@ -112,17 +196,18 @@ def _click(rect, hint):
     bounds = client_rect(hwnd)
     if not bounds or any(rect[key] != value for key, value in bounds.items()):
         return "游戏窗口位置已变化，等待重新识别"
-    point = _target_point(bounds, hint)
+    point = _jittered_target_point(bounds, hint)
     if user32.GetAncestor(user32.WindowFromPoint(point), 2) != hwnd:
         return "目标按钮被其他窗口挡住"
     if (
         not is_game_foreground(rect) or _f4_pressed()
         or user32.GetAsyncKeyState(0x01) & 0x8000
-        or not user32.SetCursorPos(point.x, point.y)
+        or not _move_cursor_bezier(rect, point)
     ):
         return "鼠标暂不可用，请确认游戏在前台并松开左键"
     if not is_game_foreground(rect) or _f4_pressed():
         return "已停止或游戏窗口已离开前台"
+    sleep(random.uniform(0.012, 0.032))
     events = (Input * 2)(Input(0, MouseInput(dwFlags=0x02)), Input(0, MouseInput(dwFlags=0x04)))
     count = user32.SendInput(2, events, ctypes.sizeof(Input))
     if count == 1:

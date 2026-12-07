@@ -10,14 +10,17 @@ STAGE = "confirmation"
 # Dialog coordinates on the normalized 1280 × 720 game client.
 _BUTTONS = {
     "bid_limit_confirm": (548, 399, 732, 438),
+    "bid_low_confirm": (548, 399, 732, 438),
     "coin_reward_confirm": (548, 468, 732, 506),
 }
 _TEXT_REGIONS = {
     "bid_limit_confirm": ((444, 330, 836, 368),),
+    "bid_low_confirm": ((444, 330, 836, 368),),
     "coin_reward_confirm": ((601, 262, 679, 299), (603, 407, 677, 430)),
 }
 _COPY = {
     "bid_limit_confirm": ("竞拍次数已达上限", "本轮无法继续出价。", "确定"),
+    "bid_low_confirm": ("出价过低，请按最新价格重新出价", "与对手同时出价导致价格已刷新，点击确定后重新出价。", "确定"),
     "coin_reward_confirm": ("已获得竞拍硬币", "点击确认关闭奖励弹窗。", "确认"),
 }
 
@@ -45,12 +48,16 @@ def _has_green_check(rgb, key):
 
 def read_dialog(rgb, ocr):
     candidates = [key for key in _BUTTONS if _has_green_check(rgb, key)]
+    ocr_cache = {}
     for key in candidates:
         text_regions = _TEXT_REGIONS[key]
         x0, y0, x1, _ = text_regions[0]
         _, button_top, _, button_bottom = _button_region(key)
-        # Filter OCR lines by position to ignore the icon and the reward amount.
-        result, _ = ocr(rgb[y0:button_bottom, x0:x1])
+        crop_key = (x0, y0, x1, button_bottom)
+        if crop_key not in ocr_cache:
+            # Filter OCR lines by position to ignore the icon and the reward amount.
+            ocr_cache[crop_key], _ = ocr(rgb[y0:button_bottom, x0:x1])
+        result = ocr_cache[crop_key]
         body, button = [], []
         for box, text, confidence in result or ():
             if confidence < 0.65:
@@ -66,6 +73,9 @@ def read_dialog(rgb, ocr):
             continue
         if key == "bid_limit_confirm":
             if all(part in text for part in ("出价次数", "上限", "无法继续出价")):
+                return key
+        elif key == "bid_low_confirm":
+            if "出价过低" in text or ("最新价格" in text and "重新出价" in text):
                 return key
         elif "获得" in text and "竞拍硬币" in text:
             return key

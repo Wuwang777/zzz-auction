@@ -15,6 +15,7 @@ from auction_advisor.vision import VisionAnalyzer
 
 CASES = (
     ("bid_limit_confirm", "确定", 628, ((350, "盲盒竞拍出价次数已达上限，无法继续出价"),)),
+    ("bid_low_confirm", "确定", 628, ((350, "出价过低，请按最新价格重新出价"),)),
     ("coin_reward_confirm", "确认", 730, ((281, "获得"), (418, "竞拍硬币"))),
 )
 BOUNDS = {"hwnd": 1, "left": 0, "top": 0, "width": 1280, "height": 720}
@@ -26,8 +27,8 @@ def sample(case, label=None):
     image = Image.new("RGB", (1280, 720), "#121212")
     draw = ImageDraw.Draw(image)
     draw.ellipse((556, center_y - 11, 580, center_y + 11), fill="#00c000")
-    for y, _ in (*lines, (center_y, expected_label)):
-        draw.rectangle((630, y - 5, 658, y + 5), fill="white")
+    for y, text in (*lines, (center_y, expected_label)):
+        draw.rectangle((630, y - 5, 630 + min(180, len(text) * 8), y + 5), fill="white")
     crop_top = 330 if center == 628 else 262
 
     def ocr(_):

@@ -111,3 +111,15 @@ class TakeoverTests(unittest.TestCase):
         bounds = {"width": 2560, "height": 1080, "left": -2560, "top": 57}
         point = _target_point(bounds, hint)
         self.assertEqual((point.x, point.y), (-556, 470))
+
+    def test_bezier_path_reaches_target_with_natural_curve(self):
+        import random
+        from auction_advisor.executor.click import _bezier_path
+
+        path = _bezier_path((100, 100), (700, 500), rng=random.Random(42))
+        self.assertGreaterEqual(len(path), 10)
+        self.assertEqual(path[-1], (700, 500))
+        # 验证中间点存在非共线弧度偏移
+        dx, dy = 600.0, 400.0
+        max_dev = max(abs((px - 100) * dy - (py - 100) * dx) / (dx * dx + dy * dy) ** 0.5 for px, py in path)
+        self.assertGreater(max_dev, 5.0)
