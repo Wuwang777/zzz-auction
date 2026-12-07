@@ -1,0 +1,125 @@
+{
+  "id": "exact_calc",
+  "name": "富豪场-叶瞬光",
+  "target_tier": "vip",
+  "desc": "",
+  "updated_at": "2026-12-07",
+  "engine": "exact_calc",
+  "exact_calc": {
+    "solve_budget_s": 1.5
+  },
+  "tiers": {
+    "mid": {
+      "name": "新贵场",
+      "entry_fee": 50000,
+      "start_bid": 250000,
+      "bid_step": 250000,
+      "default_cell_ev": 30000.0,
+      "ref_box_ev": 3500000.0,
+      "value_power": 1.0,
+      "rarity_value_power": {
+        "Z": 1.2,
+        "S": 1.0,
+        "A": 1.0,
+        "B": 1.0,
+        "C": 1.0
+      },
+      "rarity_prior": {
+        "C": 0.25,
+        "B": 0.25,
+        "A": 0.25,
+        "S": 0.22,
+        "Z": 0.03
+      },
+      "p_box_has_z": 0.48,
+      "miyabi_r3_sz_cell_ev": 65000.0,
+      "miyabi_r2_asz_cell_ev": 43000.0,
+      "z_cell_ev": 230000.0,
+      "s_cell_ev": 62000.0,
+      "a_cell_ev": 16000.0,
+      "safety_miyabi_r3": [
+        0.91,
+        0.2
+      ],
+      "safety_general": [
+        0.89,
+        0.24
+      ],
+      "clue_caps": [
+        6000,
+        12000,
+        22000,
+        32000
+      ],
+      "clue_hard_max": 35000
+    },
+    "vip": {
+      "name": "富豪场",
+      "entry_fee": 100000,
+      "start_bid": 1000000,
+      "bid_step": 500000,
+      "default_cell_ev": 60000.0,
+      "ref_box_ev": 7200000.0,
+      "value_power": 0.58,
+      "rarity_value_power": {
+        "Z": 0.55,
+        "S": 0.58,
+        "A": 0.85,
+        "B": 0.9,
+        "C": 0.95
+      },
+      "rarity_prior": {
+        "C": 0.14,
+        "B": 0.16,
+        "A": 0.24,
+        "S": 0.36,
+        "Z": 0.1
+      },
+      "p_box_has_z": 0.78,
+      "miyabi_r3_sz_cell_ev": 120000.0,
+      "miyabi_r2_asz_cell_ev": 82000.0,
+      "z_cell_ev": 320000.0,
+      "s_cell_ev": 98000.0,
+      "a_cell_ev": 20000.0,
+      "safety_miyabi_r3": [
+        0.95,
+        0.16
+      ],
+      "safety_general": [
+        0.93,
+        0.2
+      ],
+      "clue_caps": [
+        16000,
+        32000,
+        56000,
+        80000
+      ],
+      "clue_hard_max": 85000
+    }
+  },
+  "valuation": {
+    "mid_risk_modes": {
+      "conservative": {
+        "safety_boost": 0.0,
+        "std_k": 0.0,
+        "tol_lo": 250000.0,
+        "tol_hi": 250000.0,
+        "min_known_for_boost": 1.0,
+        "min_round_for_boost": 1,
+        "big_win_target": 1000000.0,
+        "use_aggressive_branch": false
+      },
+      "aggressive": {
+        "safety_boost": 0.0,
+        "std_k": 0.0,
+        "tol_lo": 500000.0,
+        "tol_hi": 650000.0,
+        "min_known_for_boost": 0.5,
+        "min_round_for_boost": 1,
+        "big_win_target": 1000000.0,
+        "use_aggressive_branch": true
+      }
+    }
+  }
+}

@@ -1,0 +1,180 @@
+{
+  "id": "1207",
+  "name": "新贵场-星见雅",
+  "target_tier": "mid",
+  "desc": "",
+  "updated_at": "2026-12-07",
+  "tiers": {
+    "mid": {
+      "name": "新贵场",
+      "entry_fee": 50000,
+      "start_bid": 250000,
+      "bid_step": 250000,
+      "default_cell_ev": 28000.0,
+      "ref_box_ev": 3380000.0,
+      "value_power": 0.15,
+      "rarity_value_power": {
+        "Z": 1.15,
+        "S": 0.05,
+        "A": 0.02,
+        "B": 0.05,
+        "C": 0.16
+      },
+      "rarity_prior": {
+        "Z": 0.015,
+        "S": 0.125,
+        "A": 0.275,
+        "B": 0.303,
+        "C": 0.282
+      },
+      "p_box_has_z": 0.47,
+      "miyabi_r3_sz_cell_ev": 124000.0,
+      "miyabi_r2_asz_cell_ev": 62000.0,
+      "z_cell_ev": 360000.0,
+      "s_cell_ev": 112000.0,
+      "a_cell_ev": 39000.0,
+      "safety_miyabi_r3": [
+        0.87,
+        0.16
+      ],
+      "safety_general": [
+        0.85,
+        0.22
+      ],
+      "clue_caps": [
+        13000,
+        8500,
+        5000,
+        2500
+      ],
+      "clue_hard_max": 18000
+    },
+    "vip": {
+      "name": "富豪场",
+      "entry_fee": 100000,
+      "start_bid": 600000,
+      "bid_step": 500000,
+      "default_cell_ev": 51500.0,
+      "ref_box_ev": 6200000.0,
+      "value_power": 0.55,
+      "rarity_value_power": {
+        "Z": 0.95,
+        "S": 0.34,
+        "A": 0.2,
+        "B": 0.55,
+        "C": 0.55
+      },
+      "rarity_prior": {
+        "Z": 0.05,
+        "S": 0.29,
+        "A": 0.34,
+        "B": 0.17,
+        "C": 0.15
+      },
+      "p_box_has_z": 0.89,
+      "miyabi_r3_sz_cell_ev": 122000.0,
+      "miyabi_r2_asz_cell_ev": 60000.0,
+      "z_cell_ev": 310000.0,
+      "s_cell_ev": 103400.0,
+      "a_cell_ev": 33000.0,
+      "safety_miyabi_r3": [
+        0.915,
+        0.15
+      ],
+      "safety_general": [
+        0.895,
+        0.2
+      ],
+      "clue_caps": [
+        24000,
+        15500,
+        9500,
+        5000
+      ],
+      "clue_hard_max": 32000
+    }
+  },
+  "valuation": {
+    "account_miss_z_for_conservation": true,
+    "miyabi_r3_sz_saturation_cells": 14.0,
+    "miyabi_r3_sz_saturation_slope": 0.025,
+    "miyabi_r3_sz_saturation_floor": 0.55,
+    "miyabi_r2_exp_occ_cap_mid": 102.0,
+    "unk_std_factor": 0.48,
+    "unk_std_factor_s_known": 0.32,
+    "p15_z_score": 1.15,
+    "rebate_opportunity_rate": 0.04,
+    "rebate_opportunity_cap": 180000.0,
+    "mid_risk_modes": {
+      "conservative": {
+        "safety_boost": 0.0,
+        "std_k": 0.0,
+        "tol_lo": 150000.0,
+        "tol_hi": 150000.0,
+        "min_known_for_boost": 1.0,
+        "min_round_for_boost": 3,
+        "big_win_target": 1000000.0,
+        "use_aggressive_branch": false
+      },
+      "aggressive": {
+        "safety_boost": 0.05,
+        "std_k": 0.08,
+        "tol_lo": 400000.0,
+        "tol_hi": 500000.0,
+        "min_known_for_boost": 0.65,
+        "min_round_for_boost": 3,
+        "big_win_target": 1000000.0,
+        "use_aggressive_branch": true
+      }
+    },
+    "agent_profiles": {
+      "miyabi": {
+        "desc": "星见雅 · R3+ S/Z空间守恒防雷，R2严控早拍不盲博",
+        "safety_base": 0.87,
+        "safety_slope": 0.16,
+        "unk_std_factor": 0.48,
+        "p15_z_score": 1.15,
+        "rebate_opportunity_rate": 0.04,
+        "min_round_for_boost": 3,
+        "min_known_for_boost": 0.72,
+        "occupied_cell_rate_scale": false,
+        "clue_bid_mult": 1.0,
+        "clue_bid_high_score": 95.0,
+        "promote_multi_high_rar_outlines": true
+      },
+      "nangong_yu": {
+        "desc": "南宫羽 · R1锁死珠宝/收藏全轮廓+反向排除黑格，R1-R2可狙击大包",
+        "safety_base": 0.88,
+        "safety_slope": 0.14,
+        "unk_std_factor": 0.42,
+        "p15_z_score": 1.1,
+        "rebate_opportunity_rate": 0.03,
+        "min_round_for_boost": 1,
+        "min_known_for_boost": 0.45,
+        "occupied_cell_rate_scale": true,
+        "clue_bid_mult": 0.95,
+        "clue_bid_high_score": 95.0,
+        "nangong_exclude_dark_precious": true,
+        "nangong_dark_rate_floor": 0.5,
+        "nangong_big_box_boost": 0.04,
+        "promote_multi_high_rar_outlines": true
+      },
+      "wanzhou": {
+        "desc": "挽昼 · 4星+高阶线索DP锁值提权，公开竞拍压价35%控本",
+        "safety_base": 0.86,
+        "safety_slope": 0.18,
+        "unk_std_factor": 0.44,
+        "p15_z_score": 1.12,
+        "rebate_opportunity_rate": 0.04,
+        "min_round_for_boost": 2,
+        "min_known_for_boost": 0.62,
+        "occupied_cell_rate_scale": true,
+        "clue_bid_mult": 0.65,
+        "clue_bid_high_score": 95.0,
+        "wanzhou_lock_std_threshold": 380000.0,
+        "wanzhou_lock_safety_boost": 0.05,
+        "promote_multi_high_rar_outlines": true
+      }
+    }
+  }
+}

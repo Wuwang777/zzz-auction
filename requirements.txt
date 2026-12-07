@@ -1,0 +1,8 @@
+mss==10.2.0
+numpy==2.5.5
+Pillow==13.0.0
+rapidocr-onnxruntime==1.4.4
+onnxruntime-directml==1.24.4
+onnxruntime-ep-nv-tensorrt-rtx-cu13==0.5.1
+pywebview==6.2.1
+ortools==9.15.6755

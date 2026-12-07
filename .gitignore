@@ -1,0 +1,30 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+.venv/
+venv/
+
+# --- 运行时产物与本地工具/文档 ---
+logs/
+match_logs/
+assets/trt_rtx_cache/
+tools/
+docs/
+out/
+scratch/
+start.bat
+*.log
+
+# --- 编辑器 / 系统 ---
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.lnk

@@ -1,0 +1,143 @@
+"""编排层等价性：pipeline 的输出必须与「直接问引擎 + 解析动作」逐字段一致。"""
+
+from copy import deepcopy
+from pathlib import Path
+import unittest
+
+import numpy as np
+
+from auction_advisor.action_hints import resolve_action_hints
+from auction_advisor.catalog import load_catalog
+from auction_advisor.events import ScanSettings
+from auction_advisor.pipeline import FramePipeline
+from auction_advisor.strategies import default_strategies_dir, load_strategies
+from auction_advisor.valuation import ValuationEngine
+
+
+class StubSession:
+    """只实现 pipeline 会碰到的会话接口，用于隔离编排逻辑。"""
+
+    def __init__(self):
+        self.tier = "mid"
+        self.agent_fallback = "miyabi"
+        self.lobby_agent = None
+        self.agent_mode = "miyabi"
+        self.unsupported_agent_latched = False
+        self.vip_latched = False
+        self.was_declined = False
+        self.decline_reason = None
+        self.entering_room = False
+        self.unsynced_bid_clue = False
+        self.settle_saved = False
+        self.active = True
+        self.last_board_state = None
+        self.last_flushed_pnl = None
+        self.last_flushed_ev = None
+        self.max_round_seen = 3
+        self.clues_seen = ()
+        self.clue_bids_seen = ()
+        self.max_spent_seen = 0
+        self.max_bid_seen = 0
+        self.match_id = "stub"
+        self.text_clues = []
+        self.recorded = None
+
+    def collect_text_clues(self, state):
+        return list(self.text_clues)
+
+    def estimate_timer(self, state):
+        return state.get("timer")
+
+    def agent_skill(self, state, agent):
+        return None
+
+    def is_public_synced(self, state):
+        return False
+
+    def update(self, img, state, advice):
+        return None
+
+    def record_valuation(self, state, advice, hints, risk_mode, timer):
+        self.recorded = (state, advice, hints, risk_mode, timer)
+
+
+class PipelineEquivalenceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        root = Path(__file__).resolve().parent.parent
+        cls.items = load_catalog(root / "assets" / "catalog" / "items.csv")
+        cls.strategies = load_strategies(default_strategies_dir())
+
+    def _engine(self, strategy_id):
+        return ValuationEngine(
+            self.items, lambda: iter(()), strategies=self.strategies, strategy_id=strategy_id
+        )
+
+    def _state(self):
+        return {
+            "stage": "final_bid",
+            "round_num": 4,
+            "board": {
+                "items": [
+                    {"r": 0, "c": 0, "w": 2, "h": 2, "cells": 4, "rarity": "A", "dashed": False},
+                    {"r": 4, "c": 6, "w": 1, "h": 1, "cells": 1, "rarity": "S", "dashed": True},
+                ],
+                "revealed_cells": 5,
+                "unknown_cells": 115,
+            },
+            "bids": [1_750_000],
+            "timer": 5,
+            "est_low": 3_000_000,
+            "est_high": 4_000_000,
+            "spent": 0,
+            "clues": [{"quality": "S", "count": 2, "cells": 4, "avg": 315000, "scope": "all"}],
+            "clue_bids": [],
+            "my_bid": 0,
+            "can_continue": True,
+        }
+
+    def test_pipeline_matches_direct_engine_call(self):
+        for strategy_id in ("1207", "exact_calc"):
+            engine = self._engine(strategy_id)
+            session = StubSession()
+            pipeline = FramePipeline(session, engine)
+            state = self._state()
+            before = deepcopy(state)
+            update = pipeline.process(
+                np.zeros((720, 1280, 3), dtype=np.uint8),
+                state,
+                "final_bid",
+                {"hwnd": 1, "left": 0, "top": 0, "width": 1280, "height": 720},
+                0.0,
+                "cpu",
+                ScanSettings(),
+                captured_at=1.0,
+                captured_in_foreground=False,
+            )
+            with self.subTest(strategy=strategy_id):
+                # 编排层只允许补 agent_skill，不得改写视觉维护的其它字段
+                after = deepcopy(state)
+                after.pop("agent_skill", None)
+                expected = deepcopy(before)
+                expected.pop("agent_skill", None)
+                self.assertEqual(expected, after)
+                advice = engine.advise(
+                    dict(before),
+                    [],
+                    agent_mode="miyabi",
+                    max_round=4,
+                    tier="mid",
+                    ui_ctx={},
+                    risk_mode="conservative",
+                )
+                self.assertEqual(update.head, advice["headline"])
+                self.assertEqual(update.detail, advice["detail"])
+                self.assertEqual(update.color, advice["color"])
+                self.assertEqual(
+                    [h.key for h in update.action_hints],
+                    [h.key for h in resolve_action_hints("final_bid", before, advice, {})],
+                )
+                self.assertIsNotNone(session.recorded)
+
+if __name__ == "__main__":
+    unittest.main()

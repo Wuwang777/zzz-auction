@@ -1,0 +1,1339 @@
+[
+  {
+    "id": "quote_next_one_tick",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 2,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_no_interval",
+    "mode": "quote",
+    "args": {
+      "interval": null,
+      "caption": "预计藏品总值",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 2,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_unknown_room",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 0,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 2,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_verified_low_only",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "仅按已证下限",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 2,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_low_wallet",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "仅按已证下限",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 2,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": 2299900,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_no_safe_tier",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        100,
+        3500000
+      ],
+      "caption": "仅按已证下限",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 2,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_wait_for_expense",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 2,
+        "leading": false
+      },
+      "spent": null,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_mismatched_grid",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 2,
+        "leading": false,
+        "preview": 2800000
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_keeps_lead_even_timer_zero",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 0,
+        "left": 0,
+        "leading": true
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_ended",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 0,
+        "left": 2,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_no_remaining",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 0,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_unknown_highest",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 50000,
+      "final": {
+        "seconds": 20,
+        "left": 2,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_no_leading_key",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 2
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_no_wallet",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 2,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": null,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_no_time",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "left": 2,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_stop_low_wallet",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 2,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": 2600000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_strictly_positive_expectation",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 2,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 2820000
+    }
+  },
+  {
+    "id": "quote_unbounded_ignore_center",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        null
+      ],
+      "caption": "预计藏品总值",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 2,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 6000000
+    }
+  },
+  {
+    "id": "quote_center_clipped",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3000000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 2,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 6000000
+    }
+  },
+  {
+    "id": "quote_hard_clue_interval_ignores_center",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "线索可行范围",
+      "entry": 50000,
+      "final": {
+        "highest": 2500000,
+        "seconds": 20,
+        "left": 2,
+        "leading": false
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_rich_opening",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 100000,
+      "final": {
+        "highest": 0,
+        "seconds": 12,
+        "left": 1
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "quote_custom_anchor",
+    "mode": "quote",
+    "args": {
+      "interval": [
+        2800000,
+        3500000
+      ],
+      "caption": "预计藏品总值",
+      "entry": 100000,
+      "final": {
+        "highest": 610000,
+        "seconds": 12,
+        "left": 1,
+        "leading": false,
+        "preview": 1110000
+      },
+      "spent": 20000,
+      "wallet": 4000000,
+      "center": 3300000
+    }
+  },
+  {
+    "id": "grid_custom_step",
+    "mode": "grid",
+    "args": {
+      "final": {
+        "step": 20000,
+        "preview": 92000
+      },
+      "entry": 100000
+    }
+  },
+  {
+    "id": "tail_red_weights",
+    "mode": "weights",
+    "args": {
+      "values": [
+        7999950,
+        8000000,
+        8400000,
+        8800000,
+        12000000
+      ],
+      "entry": 50000,
+      "red": [
+        0,
+        1,
+        2,
+        3
+      ]
+    }
+  },
+  {
+    "id": "weighted_cdf_half_mass",
+    "mode": "quantiles",
+    "args": {
+      "values": [
+        300,
+        0,
+        100,
+        100,
+        900
+      ],
+      "weights": [
+        0.15,
+        0.3,
+        0.4,
+        0.05,
+        0.1
+      ],
+      "quantiles": [
+        0,
+        0.1,
+        0.25,
+        0.5,
+        0.9,
+        1
+      ]
+    }
+  },
+  {
+    "id": "common_weight_distribution",
+    "mode": "current_distribution",
+    "args": {
+      "values": [
+        1000000,
+        2700000,
+        2800000,
+        4100000
+      ],
+      "mass": [
+        1,
+        5,
+        7,
+        1
+      ],
+      "source": "test source",
+      "limits": [
+        1000000,
+        4100000
+      ],
+      "effective": 4
+    }
+  },
+  {
+    "id": "exact_clue_distribution",
+    "mode": "current_distribution",
+    "args": {
+      "values": [
+        2500000
+      ],
+      "mass": [
+        1
+      ],
+      "source": "test source",
+      "limits": [
+        2500000,
+        2500000
+      ]
+    }
+  },
+  {
+    "id": "new_room_prior",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [],
+        "marks": [],
+        "rows": null,
+        "entry": 50000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "rich_room_prior",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [],
+        "marks": [],
+        "rows": null,
+        "entry": 100000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "unknown_room_prior",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [],
+        "marks": [],
+        "rows": null,
+        "entry": 0,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "explicit_exact_total",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "全部",
+            "kind": "总价",
+            "value": 3300000
+          }
+        ],
+        "marks": [],
+        "rows": null,
+        "entry": 50000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "all_avg_times_count_exact",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "全部",
+            "kind": "件数",
+            "value": 10
+          },
+          {
+            "scope": "全部",
+            "kind": "单件均价",
+            "value": 50000
+          }
+        ],
+        "marks": [],
+        "rows": null,
+        "entry": 50000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "all_cell_avg_times_cells_exact",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "全部",
+            "kind": "占格",
+            "value": 96
+          },
+          {
+            "scope": "全部",
+            "kind": "每格均价",
+            "value": 25000
+          }
+        ],
+        "marks": [],
+        "rows": null,
+        "entry": 50000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "rounded_avg_50_tick",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "全部",
+            "kind": "占格",
+            "value": 96
+          },
+          {
+            "scope": "全部",
+            "kind": "每格均价",
+            "value": 29166.67
+          }
+        ],
+        "marks": [],
+        "rows": null,
+        "entry": 50000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "exact_plus_conflicting_game_reference",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "全部",
+            "kind": "总价",
+            "value": 3300000
+          }
+        ],
+        "marks": [],
+        "rows": null,
+        "entry": 50000,
+        "reference": [
+          100000,
+          200000
+        ],
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "one_exact_catalog_id",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "全部",
+            "kind": "件数",
+            "value": 1
+          }
+        ],
+        "marks": [
+          {
+            "x": 1,
+            "y": 1,
+            "w": 1,
+            "h": 1,
+            "q": "S",
+            "cat": "收藏纪念",
+            "id": 4150002
+          }
+        ],
+        "rows": 1,
+        "entry": 50000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "one_absolutely_left_ambiguous",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "全部",
+            "kind": "件数",
+            "value": 1
+          }
+        ],
+        "marks": [
+          {
+            "x": 1,
+            "y": 1,
+            "w": 1,
+            "h": 1,
+            "q": "S"
+          }
+        ],
+        "rows": 1,
+        "entry": 50000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "same_shape_and_confirmed_category",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "全部",
+            "kind": "件数",
+            "value": 1
+          }
+        ],
+        "marks": [
+          {
+            "x": 1,
+            "y": 1,
+            "w": 1,
+            "h": 1,
+            "q": "S",
+            "cat": "收藏纪念"
+          }
+        ],
+        "rows": 1,
+        "entry": 50000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "confirmed_clue_conflicts_with_known_item",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "全部",
+            "kind": "件数",
+            "value": 1
+          },
+          {
+            "scope": "S",
+            "kind": "件数",
+            "value": 0
+          }
+        ],
+        "marks": [
+          {
+            "x": 1,
+            "y": 1,
+            "w": 1,
+            "h": 1,
+            "q": "S",
+            "cat": "收藏纪念",
+            "id": 4150002
+          }
+        ],
+        "rows": 1,
+        "entry": 50000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "exact_confirmed_red_count_zero",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "Z",
+            "kind": "件数",
+            "value": 0
+          }
+        ],
+        "marks": [],
+        "rows": 8,
+        "entry": 50000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "exact_confirmed_red_count_two",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "Z",
+            "kind": "件数",
+            "value": 2
+          }
+        ],
+        "marks": [],
+        "rows": 8,
+        "entry": 50000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "max_quality_excludes_red",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "全部",
+            "kind": "最高品质",
+            "value": 3
+          }
+        ],
+        "marks": [],
+        "rows": 8,
+        "entry": 50000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "miyabi_round3_partial_dark",
+    "mode": "estimate",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "S",
+            "kind": "件数",
+            "value": 2
+          }
+        ],
+        "marks": [
+          {
+            "x": 1,
+            "y": 1,
+            "w": 1,
+            "h": 1,
+            "q": "S"
+          }
+        ],
+        "rows": 8,
+        "entry": 50000,
+        "reference": null,
+        "turn": 3,
+        "role": "雅"
+      },
+      "distribution": true
+    }
+  },
+  {
+    "id": "solve_one_absolutely_left_ambiguous",
+    "mode": "solve",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "全部",
+            "kind": "件数",
+            "value": 1
+          }
+        ],
+        "marks": [
+          {
+            "x": 1,
+            "y": 1,
+            "w": 1,
+            "h": 1,
+            "q": "S"
+          }
+        ],
+        "rows": 1,
+        "entry": 50000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true,
+      "seconds": 3
+    }
+  },
+  {
+    "id": "solve_one_exact_catalog_id",
+    "mode": "solve",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "全部",
+            "kind": "件数",
+            "value": 1
+          }
+        ],
+        "marks": [
+          {
+            "x": 1,
+            "y": 1,
+            "w": 1,
+            "h": 1,
+            "q": "S",
+            "cat": "收藏纪念",
+            "id": 4150002
+          }
+        ],
+        "rows": 1,
+        "entry": 50000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true,
+      "seconds": 3
+    }
+  },
+  {
+    "id": "solve_same_shape_and_confirmed_category",
+    "mode": "solve",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "全部",
+            "kind": "件数",
+            "value": 1
+          }
+        ],
+        "marks": [
+          {
+            "x": 1,
+            "y": 1,
+            "w": 1,
+            "h": 1,
+            "q": "S",
+            "cat": "收藏纪念"
+          }
+        ],
+        "rows": 1,
+        "entry": 50000,
+        "reference": null,
+        "turn": 0,
+        "role": ""
+      },
+      "distribution": true,
+      "seconds": 3
+    }
+  },
+  {
+    "id": "offers_卡芙卡_线索购买",
+    "mode": "offers",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "S",
+            "kind": "件数",
+            "value": 2
+          }
+        ],
+        "marks": [],
+        "rows": null,
+        "entry": 50000,
+        "turn": 2,
+        "role": "卡芙卡"
+      },
+      "frame": {
+        "stage": "线索购买",
+        "offers": [
+          {
+            "id": 8206,
+            "cost": 3000,
+            "slot": 1
+          },
+          {
+            "id": 8503,
+            "cost": 3000,
+            "slot": 2
+          },
+          {
+            "id": 1001,
+            "cost": 3000,
+            "slot": 3
+          }
+        ]
+      },
+      "session": {
+        "turn": 2,
+        "roles": [
+          "卡芙卡"
+        ],
+        "marks": []
+      }
+    }
+  },
+  {
+    "id": "offers_卡芙卡_线索拍卖",
+    "mode": "offers",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "S",
+            "kind": "件数",
+            "value": 2
+          }
+        ],
+        "marks": [],
+        "rows": null,
+        "entry": 50000,
+        "turn": 2,
+        "role": "卡芙卡"
+      },
+      "frame": {
+        "stage": "线索拍卖",
+        "offers": [
+          {
+            "id": 8206,
+            "cost": 3000,
+            "slot": 1
+          },
+          {
+            "id": 8503,
+            "cost": 3000,
+            "slot": 2
+          },
+          {
+            "id": 1001,
+            "cost": 3000,
+            "slot": 3
+          }
+        ]
+      },
+      "session": {
+        "turn": 2,
+        "roles": [
+          "卡芙卡"
+        ],
+        "marks": []
+      }
+    }
+  },
+  {
+    "id": "offers_赛维里安_线索购买",
+    "mode": "offers",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "S",
+            "kind": "件数",
+            "value": 2
+          }
+        ],
+        "marks": [],
+        "rows": null,
+        "entry": 50000,
+        "turn": 2,
+        "role": "赛维里安"
+      },
+      "frame": {
+        "stage": "线索购买",
+        "offers": [
+          {
+            "id": 8206,
+            "cost": 3000,
+            "slot": 1
+          },
+          {
+            "id": 8503,
+            "cost": 3000,
+            "slot": 2
+          },
+          {
+            "id": 1001,
+            "cost": 3000,
+            "slot": 3
+          }
+        ]
+      },
+      "session": {
+        "turn": 2,
+        "roles": [
+          "赛维里安"
+        ],
+        "marks": []
+      }
+    }
+  },
+  {
+    "id": "offers_赛维里安_线索拍卖",
+    "mode": "offers",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "S",
+            "kind": "件数",
+            "value": 2
+          }
+        ],
+        "marks": [],
+        "rows": null,
+        "entry": 50000,
+        "turn": 2,
+        "role": "赛维里安"
+      },
+      "frame": {
+        "stage": "线索拍卖",
+        "offers": [
+          {
+            "id": 8206,
+            "cost": 3000,
+            "slot": 1
+          },
+          {
+            "id": 8503,
+            "cost": 3000,
+            "slot": 2
+          },
+          {
+            "id": 1001,
+            "cost": 3000,
+            "slot": 3
+          }
+        ]
+      },
+      "session": {
+        "turn": 2,
+        "roles": [
+          "赛维里安"
+        ],
+        "marks": []
+      }
+    }
+  },
+  {
+    "id": "offers_雅_线索购买",
+    "mode": "offers",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "S",
+            "kind": "件数",
+            "value": 2
+          }
+        ],
+        "marks": [],
+        "rows": null,
+        "entry": 50000,
+        "turn": 2,
+        "role": "雅"
+      },
+      "frame": {
+        "stage": "线索购买",
+        "offers": [
+          {
+            "id": 8206,
+            "cost": 3000,
+            "slot": 1
+          },
+          {
+            "id": 8503,
+            "cost": 3000,
+            "slot": 2
+          },
+          {
+            "id": 1001,
+            "cost": 3000,
+            "slot": 3
+          }
+        ]
+      },
+      "session": {
+        "turn": 2,
+        "roles": [
+          "雅"
+        ],
+        "marks": []
+      }
+    }
+  },
+  {
+    "id": "offers_雅_线索拍卖",
+    "mode": "offers",
+    "args": {
+      "state": {
+        "stats": [
+          {
+            "scope": "S",
+            "kind": "件数",
+            "value": 2
+          }
+        ],
+        "marks": [],
+        "rows": null,
+        "entry": 50000,
+        "turn": 2,
+        "role": "雅"
+      },
+      "frame": {
+        "stage": "线索拍卖",
+        "offers": [
+          {
+            "id": 8206,
+            "cost": 3000,
+            "slot": 1
+          },
+          {
+            "id": 8503,
+            "cost": 3000,
+            "slot": 2
+          },
+          {
+            "id": 1001,
+            "cost": 3000,
+            "slot": 3
+          }
+        ]
+      },
+      "session": {
+        "turn": 2,
+        "roles": [
+          "雅"
+        ],
+        "marks": []
+      }
+    }
+  }
+]

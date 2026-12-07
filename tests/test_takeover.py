@@ -1,0 +1,113 @@
+from dataclasses import replace
+from contextlib import nullcontext
+from types import SimpleNamespace
+from time import monotonic
+import unittest
+from unittest.mock import patch
+
+from PIL import Image, ImageDraw
+
+from auction_advisor.action_hints import resolve_action_hints
+from auction_advisor.scanner import ScanUpdate
+from auction_advisor.executor.click import Takeover, _same_screen, _target_point, capture_action_patches
+
+
+class TakeoverTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch("auction_advisor.executor.click.is_game_foreground", return_value=True))
+
+    def test_requires_fresh_foreground_recommendation_and_clicks_once(self):
+        takeover = Takeover()
+        advice = {"headline": "🛒 建议买第 1 条 (3,000)"}
+        frame = ScanUpdate(
+            advice["headline"], "", "", stage="buy", round_num=1,
+            game_rect={"hwnd": 1}, action_hints=resolve_action_hints("buy", {}, advice),
+            captured_at=monotonic() - 0.1, captured_in_foreground=True,
+        )
+        with patch("auction_advisor.executor.click._f4_pressed", return_value=False), patch(
+            "auction_advisor.executor.click._click", return_value=True,
+        ) as click, patch("auction_advisor.executor.click.monotonic", return_value=monotonic()) as clock:
+            takeover.process(frame)
+            takeover.enable(True)
+            takeover.process(frame)
+            takeover.process(replace(frame, captured_at=monotonic(), captured_in_foreground=False))
+            click.assert_not_called()
+            fresh = replace(frame, captured_at=clock.return_value + 0.1)
+            clock.return_value += 0.2
+            takeover.process(fresh)
+            takeover.last_click = 0
+            takeover.process(fresh)
+            click.assert_called_once_with(frame.game_rect, frame.action_hints[0])
+            takeover.enable(False)
+            takeover.process(replace(fresh, round_num=2))
+            self.assertEqual(click.call_count, 1)
+
+    def test_final_bid_rejects_expired_frame_and_new_price_rearms(self):
+        takeover = Takeover()
+        advice = {"headline": "⚡ 最后3s！可跟到 50万"}
+        hints = resolve_action_hints("final_bid", {"timer": 3}, advice)
+        with patch("auction_advisor.executor.click._f4_pressed", return_value=False), patch(
+            "auction_advisor.executor.click._click", return_value=True,
+        ) as click, patch("auction_advisor.executor.click.monotonic", return_value=10.0) as clock:
+            takeover.enable(True)
+            frame = ScanUpdate(
+                advice["headline"], "", "", stage="final_bid", timer=0,
+                game_rect={"hwnd": 1}, action_hints=hints,
+                captured_at=10.1, captured_in_foreground=True,
+            )
+            clock.return_value = 10.2
+            takeover.process(frame)
+            click.assert_not_called()
+            takeover.process(replace(frame, timer=3))
+            takeover.last_click = 0
+            takeover.process(replace(frame, timer=2, action_bid=500000))
+            self.assertEqual(click.call_count, 2)
+
+    def test_slow_ocr_can_act_after_the_target_is_revalidated(self):
+        takeover = Takeover()
+        advice = {"headline": "🛒 建议买第 1 条 (3,000)"}
+        rect = {"hwnd": 1, "left": 0, "top": 0, "width": 1280, "height": 720}
+        hints = resolve_action_hints("buy", {}, advice)
+        with patch("auction_advisor.executor.click._f4_pressed", return_value=False), patch(
+            "auction_advisor.executor.click._click", return_value=True,
+        ) as click, patch("auction_advisor.executor.click.monotonic", return_value=10.0) as clock, patch(
+            "auction_advisor.executor.click._same_screen", return_value=True,
+        ) as same_screen:
+            takeover.enable(True)
+            update = ScanUpdate(
+                advice["headline"], "", "", stage="buy", game_rect=rect, action_hints=hints,
+                captured_at=10.1, captured_in_foreground=True,
+                action_patches=(b"frame",),
+            )
+            clock.return_value = 12.05
+            takeover.process(update)
+            same_screen.assert_called_once_with(rect, hints[0], update.action_patches)
+            click.assert_called_once()
+            takeover.last_click = 0
+            same_screen.return_value = False
+            changed = replace(update, round_num=2)
+            self.assertIn("变化", takeover.process(changed))
+            click.assert_called_once()
+
+    def test_recheck_ignores_countdown_but_rejects_changed_button(self):
+        advice = {"headline": "🛒 建议买第 1 条 (3,000)"}
+        hint = resolve_action_hints("buy", {}, advice)[0]
+        bounds = {"left": 0, "top": 0, "width": 1280, "height": 720}
+        original = Image.new("RGB", (1280, 720), "#355b7d")
+        expected = capture_action_patches(original, bounds, hint)
+        current = original.copy()
+        capture = SimpleNamespace(grab=lambda rect: (current, None))
+        with patch("auction_advisor.executor.click.client_rect", return_value=bounds), patch(
+            "auction_advisor.executor.click.WindowsCapture", return_value=nullcontext(capture),
+        ):
+            ImageDraw.Draw(current).rectangle((575, 20, 700, 70), fill="white")
+            self.assertTrue(_same_screen({"hwnd": 1, **bounds}, hint, expected))
+            ImageDraw.Draw(current).rectangle((1061, 260, 1183, 289), fill="white")
+            self.assertFalse(_same_screen({"hwnd": 1, **bounds}, hint, expected))
+
+    def test_overlay_center_matches_widescreen_letterbox(self):
+        advice = {"headline": "🛒 建议买第 1 条 (3,000)"}
+        hint = resolve_action_hints("buy", {}, advice)[0]
+        bounds = {"width": 2560, "height": 1080, "left": -2560, "top": 57}
+        point = _target_point(bounds, hint)
+        self.assertEqual((point.x, point.y), (-556, 470))

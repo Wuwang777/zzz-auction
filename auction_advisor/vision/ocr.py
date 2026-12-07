@@ -1,0 +1,420 @@
+"""Unified ONNX Runtime OCR engine (det + rec only, cls removed).
+
+Supports exactly three inference modes:
+- CPU (default): CPUExecutionProvider
+- DirectML: DmlExecutionProvider (A/I/N GPUs)
+- TensorRT-RTX: NvTensorRTRTXExecutionProvider (NVIDIA RTX GPUs)
+"""
+
+import ctypes
+import importlib.util
+import logging
+import re
+import time
+from pathlib import Path
+
+import numpy as np
+import onnxruntime as _ort
+import rapidocr_onnxruntime.utils.infer_engine as _rapid_ie
+from rapidocr_onnxruntime import RapidOCR
+from rapidocr_onnxruntime.ch_ppocr_det import TextDetector
+from rapidocr_onnxruntime.ch_ppocr_det.utils import DBPostProcess
+from rapidocr_onnxruntime.ch_ppocr_rec import TextRecognizer
+from rapidocr_onnxruntime.ch_ppocr_rec.utils import CTCLabelDecode
+from rapidocr_onnxruntime.main import (
+    DEFAULT_CFG_PATH,
+    CalRecBoxes,
+    LoadImage,
+    UpdateParameters,
+    read_yaml,
+    update_model_path,
+)
+
+from ..settings import OCR_CPU_THREADS, OCR_GPU_HELPER_THREADS
+
+
+logger = logging.getLogger(__name__)
+_ACTIVE_DML_DEVICE_ID = 0
+_TRT_RTX_REGISTERED = False
+_TRT_RTX_EP_NAME = "NvTensorRTRTXExecutionProvider"
+
+_DET_TRT_PROFILE = {
+    "nv_profile_min_shapes": "x:1x3x32x32",
+    "nv_profile_opt_shapes": "x:1x3x736x1280",
+    "nv_profile_max_shapes": "x:1x3x2048x4096",
+}
+_REC_TRT_PROFILE = {
+    "nv_profile_min_shapes": "x:1x3x48x32",
+    "nv_profile_opt_shapes": "x:6x3x48x320",
+    "nv_profile_max_shapes": "x:16x3x48x2560",
+}
+
+
+def _install_dml_session_patch():
+    """修补 RapidOCR 的 OrtInferSession 以支持 DirectML 多卡 device_id 与防显存飙升设置。"""
+    if getattr(_rapid_ie.OrtInferSession, "_zzz_dml_patched", False):
+        return
+    orig_init_opts = _rapid_ie.OrtInferSession._init_sess_opts
+
+    def _patched_init_opts(config):
+        sess_opt = orig_init_opts(config)
+        if config.get("use_dml"):
+            sess_opt.enable_mem_pattern = False
+            sess_opt.execution_mode = _ort.ExecutionMode.ORT_SEQUENTIAL
+        return sess_opt
+
+    def _patched_get_ep_list(self):
+        cpu_opts = {"arena_extend_strategy": "kSameAsRequested"}
+        ep_list = [(_rapid_ie.EP.CPU_EP.value, cpu_opts)]
+        self.use_cuda = False
+        self.use_directml = self._check_dml()
+        if self.use_directml:
+            ep_list.insert(
+                0,
+                (
+                    _rapid_ie.EP.DIRECTML_EP.value,
+                    {"device_id": int(_ACTIVE_DML_DEVICE_ID)},
+                ),
+            )
+        return ep_list
+
+    _rapid_ie.OrtInferSession._init_sess_opts = staticmethod(_patched_init_opts)
+    _rapid_ie.OrtInferSession._get_ep_list = _patched_get_ep_list
+    _rapid_ie.OrtInferSession._zzz_dml_patched = True
+
+
+def _ensure_trt_rtx_registered():
+    """注册 NVIDIA TensorRT-RTX EP 插件库，返回可用的 EP 设备列表。"""
+    global _TRT_RTX_REGISTERED, _TRT_RTX_EP_NAME
+    try:
+        import onnxruntime_ep_nv_tensorrt_rtx as trt_ep
+    except ImportError:
+        return None, []
+
+    ep_name = trt_ep.get_ep_name()
+    _TRT_RTX_EP_NAME = ep_name
+    if not _TRT_RTX_REGISTERED:
+        _ort.register_execution_provider_library(ep_name, trt_ep.get_library_path())
+        _TRT_RTX_REGISTERED = True
+    ep_devs = [d for d in _ort.get_ep_devices() if d.ep_name == ep_name]
+    return ep_name, ep_devs
+
+
+def _is_trt_rtx_available() -> bool:
+    try:
+        return importlib.util.find_spec("onnxruntime_ep_nv_tensorrt_rtx") is not None
+    except Exception:
+        return False
+
+
+def _short_gpu_name(full_name: str) -> str:
+    short = full_name.strip()
+    for prefix in (
+        "NVIDIA GeForce ",
+        "NVIDIA ",
+        "AMD Radeon(TM) ",
+        "AMD Radeon ",
+        "Intel(R) ",
+        "Intel ",
+    ):
+        if short.startswith(prefix):
+            short = short[len(prefix) :]
+            break
+    short = re.sub(r"\s+Graphics$", "", short)
+    return short[:18] if len(short) > 18 else short
+
+
+def enumerate_nvidia_gpus():
+    """通过 nvcuda.dll 枚举 NVIDIA 物理显卡。"""
+    gpus = []
+    try:
+        cu = ctypes.WinDLL("nvcuda.dll")
+        if cu.cuInit(0) != 0:
+            return gpus
+        cnt = ctypes.c_int(0)
+        if cu.cuDeviceGetCount(ctypes.byref(cnt)) != 0:
+            return gpus
+        for idx in range(cnt.value):
+            buf = ctypes.create_string_buffer(256)
+            if cu.cuDeviceGetName(buf, 256, idx) == 0:
+                full_name = buf.value.decode("utf-8", errors="replace").strip()
+            else:
+                full_name = f"NVIDIA GPU {idx}"
+            gpus.append(
+                {
+                    "id": idx,
+                    "full_name": full_name,
+                    "short_name": _short_gpu_name(full_name),
+                }
+            )
+    except Exception:
+        pass
+    return gpus
+
+
+def enumerate_ocr_gpus(dxgi_gpus=None):
+    """枚举 DirectML 与 TensorRT-RTX 显卡选项，供界面设备菜单选择。"""
+    dml_ready = "DmlExecutionProvider" in _ort.get_available_providers()
+    trt_ready = _is_trt_rtx_available()
+
+    gpus = []
+    for g in dxgi_gpus or []:
+        gpus.append(
+            {
+                "backend": "dml",
+                "id": g["id"],
+                "spec": f"dml:{g['id']}",
+                "full_name": g["full_name"],
+                "short_name": g["short_name"],
+                "vram_mb": g.get("vram_mb", 0),
+                "ep_ready": dml_ready,
+            }
+        )
+
+    for g in enumerate_nvidia_gpus():
+        gpus.append(
+            {
+                "backend": "trt_rtx",
+                "id": g["id"],
+                "spec": f"trt_rtx:{g['id']}",
+                "full_name": g["full_name"],
+                "short_name": g["short_name"],
+                "vram_mb": 0,
+                "ep_ready": trt_ready,
+            }
+        )
+    return gpus
+
+
+class TrtRtxInferSession:
+    """兼容 RapidOCR OrtInferSession 的 TensorRT-RTX 推理会话。"""
+
+    def __init__(
+        self,
+        model_path: str,
+        ep_device,
+        profile_opts: dict[str, str],
+        cache_dir: str,
+        num_threads: int = 2,
+    ):
+        Path(cache_dir).mkdir(parents=True, exist_ok=True)
+        so = _ort.SessionOptions()
+        so.intra_op_num_threads = max(1, int(num_threads))
+        so.inter_op_num_threads = 1
+        opts = dict(profile_opts)
+        opts["nv_runtime_cache_path"] = cache_dir
+        so.add_provider_for_devices([ep_device], opts)
+        self.session = _ort.InferenceSession(model_path, sess_options=so)
+        self._input_name = self.session.get_inputs()[0].name
+        self._output_names = [o.name for o in self.session.get_outputs()]
+
+    def __call__(self, batch: np.ndarray) -> list[np.ndarray]:
+        arr = np.ascontiguousarray(batch, dtype=np.float32)
+        return self.session.run(self._output_names, {self._input_name: arr})
+
+    def have_key(self, key: str = "character") -> bool:
+        return key in self.session.get_modelmeta().custom_metadata_map
+
+    def get_character_list(self, key: str = "character") -> list[str]:
+        val = self.session.get_modelmeta().custom_metadata_map.get(key, "")
+        return val.splitlines()
+
+
+def _build_detector_with_session(config: dict, session) -> TextDetector:
+    det = object.__new__(TextDetector)
+    det.limit_side_len = config.get("limit_side_len")
+    det.limit_type = config.get("limit_type")
+    det.mean = config.get("mean")
+    det.std = config.get("std")
+    det.preprocess_op = None
+    det.postprocess_op = DBPostProcess(
+        thresh=config.get("thresh", 0.3),
+        box_thresh=config.get("box_thresh", 0.5),
+        max_candidates=config.get("max_candidates", 1000),
+        unclip_ratio=config.get("unclip_ratio", 1.6),
+        use_dilation=config.get("use_dilation", True),
+        score_mode=config.get("score_mode", "fast"),
+    )
+    det.infer = session
+    return det
+
+
+def _build_recognizer_with_session(config: dict, session) -> TextRecognizer:
+    rec = object.__new__(TextRecognizer)
+    rec.session = session
+    character = session.get_character_list() if session.have_key() else None
+    rec.postprocess_op = CTCLabelDecode(
+        character=character, character_path=config.get("rec_keys_path", None)
+    )
+    rec.rec_batch_num = config["rec_batch_num"]
+    rec.rec_image_shape = config["rec_img_shape"]
+    return rec
+
+
+class SlimRapidOCR(RapidOCR):
+    """精简版 RapidOCR：仅加载 det + rec，彻底跳过并移除 cls 方向分类器。"""
+
+    def __init__(self, *, det_session=None, rec_session=None, **kwargs):
+        config = update_model_path(read_yaml(DEFAULT_CFG_PATH))
+        kwargs["use_cls"] = False
+        config = UpdateParameters()(config, **kwargs)
+
+        global_config = config["Global"]
+        self.print_verbose = global_config["print_verbose"]
+        self.text_score = global_config["text_score"]
+        self.min_height = global_config["min_height"]
+        self.width_height_ratio = global_config["width_height_ratio"]
+
+        self.use_det = global_config["use_det"]
+        self.text_det = (
+            _build_detector_with_session(config["Det"], det_session)
+            if det_session is not None
+            else TextDetector(config["Det"])
+        )
+
+        self.use_cls = False
+        self.text_cls = None
+
+        self.use_rec = global_config["use_rec"]
+        self.text_rec = (
+            _build_recognizer_with_session(config["Rec"], rec_session)
+            if rec_session is not None
+            else TextRecognizer(config["Rec"])
+        )
+
+        self.load_img = LoadImage()
+        self.max_side_len = global_config["max_side_len"]
+        self.min_side_len = global_config["min_side_len"]
+        self.cal_rec_boxes = CalRecBoxes()
+
+
+def _find_gpu_short(gpu_list, backend: str, gid: int, prefix: str) -> str:
+    for g in gpu_list or []:
+        if g.get("backend") == backend and g.get("id") == gid:
+            return f"{prefix}{gid}:{g['short_name']}"
+    return f"{prefix}{gid}"
+
+
+def create_ocr_engine(
+    models,
+    device_spec: str = "cpu",
+    gpu_list=None,
+):
+    """创建统一 ONNX Runtime OCR 实例（仅 det + rec，无 cls），仅保留三种模式：
+    - 'cpu' (默认): CPUExecutionProvider (固定 4 线程)
+    - 'dml' / 'dml:N': DmlExecutionProvider (det + rec 均走 DirectML GPU)
+    - 'trt_rtx' / 'trt_rtx:N': NvTensorRTRTXExecutionProvider (TensorRT-RTX)
+    """
+
+    global _ACTIVE_DML_DEVICE_ID
+    started = time.perf_counter()
+    _install_dml_session_patch()
+    model_paths = models.options()
+    spec = (device_spec or "cpu").strip().lower()
+    logger.info("初始化 OCR 引擎 | device=%s (det+rec, 无cls)", spec)
+
+    if spec in ("gpu", "dml"):
+        spec = "dml:0"
+    elif spec.startswith("gpu:"):
+        spec = "dml:" + spec.split(":", 1)[1]
+    elif spec in ("trt", "trt_rtx", "tensorrt-rtx"):
+        spec = "trt_rtx:0"
+
+    if spec.startswith("trt_rtx:"):
+        try:
+            gid = int(spec.split(":", 1)[1])
+        except Exception:
+            gid = 0
+        g_short = _find_gpu_short(gpu_list, "trt_rtx", gid, "TRT-RTX")
+        try:
+            ep_name, ep_devs = _ensure_trt_rtx_registered()
+            if ep_name and len(ep_devs) > gid >= 0:
+                det_path = Path(model_paths["det_model_path"]).resolve()
+                assets_root = det_path.parents[1] if len(det_path.parents) > 1 else Path("assets")
+                cache_dir = str(assets_root / "trt_rtx_cache")
+                det_sess = TrtRtxInferSession(
+                    model_paths["det_model_path"],
+                    ep_devs[gid],
+                    _DET_TRT_PROFILE,
+                    cache_dir,
+                    num_threads=OCR_GPU_HELPER_THREADS,
+                )
+                rec_sess = TrtRtxInferSession(
+                    model_paths["rec_model_path"],
+                    ep_devs[gid],
+                    _REC_TRT_PROFILE,
+                    cache_dir,
+                    num_threads=OCR_GPU_HELPER_THREADS,
+                )
+                ocr = SlimRapidOCR(
+                    det_session=det_sess,
+                    rec_session=rec_sess,
+                    **model_paths,
+                )
+                ocr(np.zeros((64, 64, 3), dtype=np.uint8))
+                if ep_name in det_sess.session.get_providers():
+                    elapsed = (time.perf_counter() - started) * 1000.0
+                    logger.info(
+                        "OCR 引擎就绪 | backend=%s (TensorRT-RTX) 耗时=%.1fms",
+                        g_short,
+                        elapsed,
+                    )
+                    return ocr, g_short, True, None
+        except Exception as error:
+            logger.warning("TensorRT-RTX 初始化异常，将回退 CPU: %s", error)
+        ocr_fb = SlimRapidOCR(
+            intra_op_num_threads=OCR_CPU_THREADS,
+            inter_op_num_threads=1,
+            **model_paths,
+        )
+        msg = f"{g_short} TensorRT-RTX 不可用，已自动回退 CPU 模式"
+        logger.warning("%s (耗时=%.1fms)", msg, (time.perf_counter() - started) * 1000.0)
+        return ocr_fb, "CPU(回退)", False, msg
+
+    if spec.startswith("dml:"):
+        try:
+            gid = int(spec.split(":", 1)[1])
+        except Exception:
+            gid = 0
+        g_short = _find_gpu_short(gpu_list, "dml", gid, "DML")
+        try:
+            if "DmlExecutionProvider" in _ort.get_available_providers():
+                _ACTIVE_DML_DEVICE_ID = gid
+                ocr = SlimRapidOCR(
+                    det_use_dml=True,
+                    rec_use_dml=True,
+                    intra_op_num_threads=OCR_GPU_HELPER_THREADS,
+                    inter_op_num_threads=1,
+                    **model_paths,
+                )
+                ocr(np.zeros((64, 64, 3), dtype=np.uint8))
+                det_provs = ocr.text_det.infer.session.get_providers()
+                rec_provs = ocr.text_rec.session.session.get_providers()
+                if "DmlExecutionProvider" in det_provs and "DmlExecutionProvider" in rec_provs:
+                    elapsed = (time.perf_counter() - started) * 1000.0
+                    logger.info(
+                        "OCR 引擎就绪 | backend=%s (ORT DirectML det + rec) 耗时=%.1fms",
+                        g_short,
+                        elapsed,
+                    )
+                    return ocr, g_short, True, None
+        except Exception as error:
+            logger.warning("DirectML 初始化异常，将回退 CPU: %s", error)
+        ocr_fb = SlimRapidOCR(
+            intra_op_num_threads=OCR_CPU_THREADS,
+            inter_op_num_threads=1,
+            **model_paths,
+        )
+        msg = f"{g_short} 不支持 DirectML 加速，已自动回退 CPU 模式"
+        logger.warning("%s (耗时=%.1fms)", msg, (time.perf_counter() - started) * 1000.0)
+        return ocr_fb, "CPU(回退)", False, msg
+
+    ocr_cpu = SlimRapidOCR(
+        intra_op_num_threads=OCR_CPU_THREADS,
+        inter_op_num_threads=1,
+        **model_paths,
+    )
+    elapsed = (time.perf_counter() - started) * 1000.0
+    label = f"CPU({OCR_CPU_THREADS}核)"
+    logger.info("OCR 引擎就绪 | backend=%s (ORT CPU) 耗时=%.1fms", label, elapsed)
+    return ocr_cpu, label, False, None
