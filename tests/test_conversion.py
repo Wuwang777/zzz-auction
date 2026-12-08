@@ -79,11 +79,26 @@ class ConversionTests(unittest.TestCase):
             takeover.process(finish)
             self.assertEqual(click.call_count, 2)
             capture.return_value = sample_image(True, True)
-            takeover.process(replace(finish, retention=(False, False)))
-            self.assertEqual(click.call_count, 2)
             takeover.process(finish)
             self.assertEqual(click.call_count, 3)
             self.assertEqual(click.call_args.args[1].key, "conversion_next")
             takeover.last_click = 0
             takeover.process(finish)
             self.assertEqual(click.call_count, 3)
+
+    def test_takeover_clicks_next_directly_when_no_retention_enabled(self):
+        takeover = Takeover()
+        takeover.enable(True)
+        with patch("auction_advisor.executor.click.is_game_foreground", return_value=True), patch(
+            "auction_advisor.executor.click._click", return_value=True
+        ) as click, patch(
+            "auction_advisor.executor.click._capture_current", return_value=sample_image()
+        ):
+            update = ScanUpdate(
+                "", "", "", game_rect={"hwnd": 1}, stage=STAGE,
+                captured_in_foreground=True, captured_at=monotonic() + .001,
+                action_hints=advise(sample_dialog(), False, False)[3], retention=(False, False),
+            )
+            takeover.process(update)
+            self.assertEqual(click.call_count, 1)
+            self.assertEqual(click.call_args.args[1].key, "conversion_next")

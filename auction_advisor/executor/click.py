@@ -261,8 +261,6 @@ class Takeover:
         if not hint:
             return "等待可执行的建议"
         conversion = hint.key.startswith("conversion_")
-        if conversion and not any(update.retention or ()):
-            return "请确认保留结果后，手动点击「下一步」"
         if not update.captured_in_foreground or not is_game_foreground(rect):
             return "请将游戏窗口切到前台"
         key = "buy_slot" if hint.key.startswith("buy_slot_") else hint.key
@@ -281,7 +279,7 @@ class Takeover:
         try:
             if conversion:
                 image = _capture_current(rect)
-                if image is None or not action_matches(image, update.retention, hint.key):
+                if image is None or not action_matches(image, update.retention or (False, False), hint.key):
                     return "藏品选择或按钮状态已变化，等待重新识别"
             elif popup or age > MAX_FRAME_AGE:
                 if not _same_screen(rect, hint, update.action_patches):
