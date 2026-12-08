@@ -8,8 +8,24 @@
 ![Platform](https://img.shields.io/badge/Platform-Windows-0078D6?logo=windows&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Architecture-Vision%20|%20Solver%20|%20Executor-brightgreen)
 
-[免责声明](#%EF%B8%8F-免责声明) · [功能介绍](#%EF%B8%8F-功能介绍) · [界面预览](#-界面预览) · [快速开始](#-快速开始) · [进阶配置](#%EF%B8%8F-进阶配置) · [项目结构](#-项目结构) · [测试验证](#-测试与验证)
+[界面预览](#-界面预览) · [免责声明](#%EF%B8%8F-免责声明) · [功能介绍](#%EF%B8%8F-功能介绍) · [快速开始](#-快速开始) · [进阶配置](#%EF%B8%8F-进阶配置) · [项目结构](#-项目结构) · [测试验证](#-测试与验证)
 
+</div>
+
+---
+
+## 📸 界面预览
+
+### 核心功能面板（对局决策 / 战绩拆解 / 推理与策略设置）
+
+<div align="center">
+  <img src="assets/preview/overview.png" alt="核心功能面板预览" width="100%" />
+</div>
+
+### 单局复盘与棋盘还原（结算指标 / 竞拍前已知棋盘 / 结算真实棋盘与线索）
+
+<div align="center">
+  <img src="assets/preview/replay.png" alt="单局复盘与棋盘还原预览" width="100%" />
 </div>
 
 ---
@@ -40,22 +56,6 @@
   - 默认使用 CPU（4 线程）开箱即用；可在设置面板按硬件环境切换 **DirectML** 或 **TensorRT-RTX** 加速，初始化失败时自动平滑回退至 CPU。
 - **📼 对局记录与离线回放**
   - 自动在本地 `logs/` 目录按日期记录对局 JSON（如 `logs/20261207/210351_log.json`，不保存对局截图），支持无游戏环境下的桌面窗口回放与参数复盘。
-
----
-
-## 📸 界面预览
-
-### 核心功能面板（对局决策 / 战绩拆解 / 推理与策略设置）
-
-<div align="center">
-  <img src="assets/preview/overview.png" alt="核心功能面板预览" width="100%" />
-</div>
-
-### 单局复盘与棋盘还原（结算指标 / 竞拍前已知棋盘 / 结算真实棋盘与线索）
-
-<div align="center">
-  <img src="assets/preview/replay.png" alt="单局复盘与棋盘还原预览" width="100%" />
-</div>
 
 ---
 
