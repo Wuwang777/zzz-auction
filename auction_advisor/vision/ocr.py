@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as _ort
 import rapidocr_onnxruntime.utils.infer_engine as _rapid_ie
+from onnxruntime.capi.onnxruntime_pybind11_state import EPFail, Fail, RuntimeException
 from rapidocr_onnxruntime import RapidOCR
 from rapidocr_onnxruntime.ch_ppocr_det import TextDetector
 from rapidocr_onnxruntime.ch_ppocr_det.utils import DBPostProcess
@@ -205,12 +206,40 @@ class TrtRtxInferSession:
         opts["nv_runtime_cache_path"] = cache_dir
         so.add_provider_for_devices([ep_device], opts)
         self.session = _ort.InferenceSession(model_path, sess_options=so)
+        self.session.disable_fallback()
         self._input_name = self.session.get_inputs()[0].name
         self._output_names = [o.name for o in self.session.get_outputs()]
+        self._model_path = model_path
+        self._cpu_session = None
+        self.cpu_retries = 0
+        self.min_shape = self._profile_shape(profile_opts["nv_profile_min_shapes"])
+        self.max_shape = self._profile_shape(profile_opts["nv_profile_max_shapes"])
+
+    @staticmethod
+    def _profile_shape(option):
+        return tuple(map(int, option.split(":", 1)[1].split("x")))
 
     def __call__(self, batch: np.ndarray) -> list[np.ndarray]:
         arr = np.ascontiguousarray(batch, dtype=np.float32)
-        return self.session.run(self._output_names, {self._input_name: arr})
+        inputs = {self._input_name: arr}
+        if len(arr.shape) == len(self.min_shape) and all(
+            low <= size <= high for low, size, high in zip(self.min_shape, arr.shape, self.max_shape)
+        ):
+            try:
+                return self.session.run(self._output_names, inputs)
+            except (EPFail, Fail, RuntimeException) as error:
+                logger.warning("TensorRT-RTX 单次推理失败 | input=%s error=%s", arr.shape, error)
+        else:
+            logger.warning("TensorRT-RTX 输入超出配置范围 | input=%s", arr.shape)
+        if self._cpu_session is None:
+            options = _ort.SessionOptions()
+            options.intra_op_num_threads = OCR_CPU_THREADS
+            options.inter_op_num_threads = 1
+            self._cpu_session = _ort.InferenceSession(
+                self._model_path, sess_options=options, providers=["CPUExecutionProvider"]
+            )
+        self.cpu_retries += 1
+        return self._cpu_session.run(self._output_names, inputs)
 
     def have_key(self, key: str = "character") -> bool:
         return key in self.session.get_modelmeta().custom_metadata_map
@@ -220,8 +249,29 @@ class TrtRtxInferSession:
         return val.splitlines()
 
 
+class TrtTextDetector(TextDetector):
+    def __call__(self, img):
+        if img is None or self.limit_type != "min":
+            return super().__call__(img)
+        height, width = img.shape[:2]
+        max_height, max_width = self.infer.max_shape[2:]
+        short = min(height, width)
+        original_limit = self.limit_side_len
+        if not short or height > max_height or width > max_width:
+            return super().__call__(img)
+        # RapidOCR scales the short side up, then rounds both dimensions to a multiple of 32.
+        fit = min(short * max_height // height, short * max_width // width)
+        if original_limit <= fit:
+            return super().__call__(img)
+        self.limit_side_len = max(32, fit // 32 * 32)
+        try:
+            return super().__call__(img)
+        finally:
+            self.limit_side_len = original_limit
+
+
 def _build_detector_with_session(config: dict, session) -> TextDetector:
-    det = object.__new__(TextDetector)
+    det = object.__new__(TrtTextDetector)
     det.limit_side_len = config.get("limit_side_len")
     det.limit_type = config.get("limit_type")
     det.mean = config.get("mean")
@@ -286,6 +336,11 @@ class SlimRapidOCR(RapidOCR):
         self.max_side_len = global_config["max_side_len"]
         self.min_side_len = global_config["min_side_len"]
         self.cal_rec_boxes = CalRecBoxes()
+
+    @property
+    def cpu_retries(self):
+        return sum(getattr(session, "cpu_retries", 0)
+                   for session in (self.text_det.infer, self.text_rec.session))
 
 
 def _find_gpu_short(gpu_list, backend: str, gid: int, prefix: str) -> str:
@@ -352,7 +407,7 @@ def create_ocr_engine(
                     **model_paths,
                 )
                 ocr(np.zeros((64, 64, 3), dtype=np.uint8))
-                if ep_name in det_sess.session.get_providers():
+                if all(ep_name in runner.session.get_providers() for runner in (det_sess, rec_sess)):
                     elapsed = (time.perf_counter() - started) * 1000.0
                     logger.info(
                         "OCR 引擎就绪 | backend=%s (TensorRT-RTX) 耗时=%.1fms",

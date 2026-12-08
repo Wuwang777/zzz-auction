@@ -103,8 +103,6 @@ class FramePipeline:
 
         if stage != "settle":
             session.update(img, state, advice)
-        elif session.settle_saved:
-            engine.reload_cell_ev(tier)
 
         elapsed_ms = int((time.monotonic() - started) * 1000)
         logged = (

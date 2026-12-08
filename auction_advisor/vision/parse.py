@@ -8,8 +8,10 @@
 
 import colorsys
 import copy
+import hashlib
 import re
 from collections import deque
+from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image
@@ -18,7 +20,7 @@ from ..agents import identify_agent
 from ..conversion import STAGE as CONVERSION_STAGE, normalize_dialog, read_dialog
 
 from ..vision_features import ART_SZ, art_feature as _art_feature, icon_mask as _icon_mask
-from .cache import _MISS, VisionCache, copy_board
+from .cache import _MISS, VisionCache, _digest, copy_board
 
 
 BOARD_BOX = (178, 157, 718, 610)
@@ -42,6 +44,10 @@ _CELL_RECTS = tuple(
 # Exact bounding box covering all gray reads in parse_board (cells + ±2..+3 seam strips)
 _GRAY_GX0, _GRAY_GY0 = 176, 155
 _GRAY_CROP_BOX = (_GRAY_GX0, _GRAY_GY0, 721, 613)
+_TIMER_STAGES = ("buy", "clue_bid", "final_bid")
+_TIMER_STAGE_LABELS = ("线索购买", "线索拍卖", "出价阶段")
+_HEADER_TIMER = (slice(4, 40), slice(522, 558))
+_HEADER_TIMER_SEARCH = (slice(4, 51), slice(514, 565))
 
 _RE_BAD_COMMA_INT = re.compile(r"\d,\d{1,2}(?!\d)")
 _RE_INT_NUMS = re.compile(r"-?\d{1,3}(?:,\d{3})+|-?\d+")
@@ -94,6 +100,77 @@ def _first_int(text):
     if not nums:
         return
     return int(max(nums, key=len).replace(",", ""))
+
+
+def _recognize_timer(ocr, timer_pixels, min_confidence=0.45):
+    pad = np.full((48, 72, 3), (18, 18, 20), dtype=np.uint8)
+    h, w = timer_pixels.shape[:2]
+    y, x = (48 - h) // 2, (72 - w) // 2
+    pad[y:y + h, x:x + w] = timer_pixels
+    try:
+        lines, _ = ocr(pad, use_det=False)
+        if lines:
+            raw = str(lines[0][0]).strip()
+            confidence = float(lines[0][1])
+            if raw.isascii() and raw.isdigit() and len(raw) <= 2 and int(raw) <= 60 and confidence >= min_confidence:
+                return raw, confidence
+    except Exception:
+        pass
+    return None
+
+
+@dataclass
+class _HeaderAnchor:
+    mask: np.ndarray
+    key: bytes
+    timer_key: bytes
+    lines: list
+    timer_index: int
+    wide_timer: bool
+
+
+def _static_header_key(header, mask):
+    static = header.copy()
+    static[_HEADER_TIMER_SEARCH][mask] = 0
+    return _digest(static)
+
+
+def _header_anchor(header, lines):
+    header_text = "\n".join(text.replace(" ", "") for _, text, _ in lines or ())
+    if not any(label in header_text for label in _TIMER_STAGE_LABELS):
+        return None
+    boxes = []
+    timer_indices = []
+    search_rows, search_cols = _HEADER_TIMER_SEARCH
+    timer_rows, timer_cols = _HEADER_TIMER
+    for index, (box, text, _) in enumerate(lines):
+        xs, ys = zip(*box)
+        x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+        boxes.append((x0, y0, x1, y1))
+        text = text.replace(" ", "")
+        if (text in ("O", "o") or (text.isascii() and text.isdigit() and len(text) <= 2 and int(text) <= 60)):
+            if (search_cols.start <= x0 <= x1 <= search_cols.stop
+                    and search_rows.start <= y0 <= y1 <= search_rows.stop
+                    and timer_cols.start <= (x0 + x1) / 2 <= timer_cols.stop):
+                timer_indices.append(index)
+    if len(timer_indices) != 1:
+        return None
+    timer_index = timer_indices[0]
+    search_patch = header[_HEADER_TIMER_SEARCH]
+    mask = np.ones(search_patch.shape[:2], dtype=bool)
+    for index, (x0, y0, x1, y1) in enumerate(boxes):
+        if index == timer_index:
+            continue
+        # Keep other text in the exact key even if its detection box overlaps the clock.
+        left = max(0, int(x0) - search_cols.start)
+        top = max(0, int(y0) - search_rows.start)
+        right = min(mask.shape[1], int(x1) + 1 - search_cols.start)
+        bottom = min(mask.shape[0], int(y1) + 1 - search_rows.start)
+        if left < right and top < bottom:
+            mask[top:bottom, left:right] = False
+    x0, y0, x1, y1 = boxes[timer_index]
+    wide_timer = not (timer_cols.start <= x0 <= x1 <= timer_cols.stop and timer_rows.start <= y0 <= y1 <= timer_rows.stop)
+    return _HeaderAnchor(mask, _static_header_key(header, mask), _digest(search_patch), lines, timer_index, wide_timer)
 
 
 def _check_match_found_visuals(rgb):
@@ -210,13 +287,24 @@ class VisionAnalyzer:
         cx = (bx0 + bx1) * 0.5 * sx
         cy = (by0 + by1) * 0.5 * sy
         side = min((bx1 - bx0) * sx, (by1 - by0) * sy)
+        half = side * 0.5
+        patch = orig_img.crop((cx - half, cy - half, cx + half, cy + half))
+        threshold = 0.61 if spatial_std >= 48.0 else 0.65
+        art_key = (
+            key, cx, cy, side, orig_img.mode, threshold,
+            hashlib.blake2b(patch.tobytes(), digest_size=16).digest(),
+        )
+        cached = self.cache.art_get(art_key)
+        if cached is not _MISS:
+            return cached
         pvs = []
-        for frac in (0.74, 0.78, 0.82, 0.85, 0.88, 0.91, 0.95, 1.0):
+        for frac in (0.74, 0.78, 0.82, 0.85, 0.88, 0.91, 0.95):
             half = side * frac * 0.5
-            patch = orig_img.crop((cx - half, cy - half, cx + half, cy + half)).resize(
+            scaled = orig_img.crop((cx - half, cy - half, cx + half, cy + half)).resize(
                 (ART_SZ, ART_SZ), Image.BILINEAR
             )
-            pvs.append(_art_feature(np.asarray(patch, dtype=np.float32)))
+            pvs.append(_art_feature(np.asarray(scaled, dtype=np.float32)))
+        pvs.append(_art_feature(np.asarray(patch.resize((ART_SZ, ART_SZ), Image.BILINEAR), dtype=np.float32)))
         mat = self._card_matrices.get(key)
         if mat is not None and len(mat) == len(cands):
             scores = np.stack(pvs) @ mat.T
@@ -230,10 +318,9 @@ class VisionAnalyzer:
                     sc = float((pv * c["vec"]).sum())
                     if sc > best_sc:
                         best_sc, best_c = sc, c
-        thr = 0.61 if spatial_std >= 48.0 else 0.65
-        if best_c is not None and best_sc >= thr:
-            return best_c
-        return None
+        result = best_c if best_sc >= threshold else None
+        self.cache.art_put(art_key, result)
+        return result
 
     def parse_board(self, img):
         orig_img = img
@@ -243,7 +330,7 @@ class VisionAnalyzer:
         return self._parse_board_prepared(orig_img, img, rgb)
 
     def _parse_board_prepared(self, orig_img, img, rgb):
-        cache_key = self.cache.board_key(rgb, orig_img.size)
+        cache_key = self.cache.board_key(rgb, orig_img, BOARD_BOX)
         cached = self.cache.board_get(cache_key)
         if cached is not _MISS:
             return copy_board(cached)
@@ -463,6 +550,31 @@ class VisionAnalyzer:
                     it["full_info"] = True
         return board
 
+    def _read_header(self, header, ocr):
+        anchor = self.cache.header_anchor
+        if anchor is not None and anchor.key == _static_header_key(header, anchor.mask):
+            search_patch = header[_HEADER_TIMER_SEARCH]
+            timer_key = _digest(search_patch)
+            if anchor.timer_key == timer_key:
+                return anchor.lines
+            if anchor.wide_timer:
+                timer_pixels = search_patch.copy()
+                timer_pixels[~anchor.mask] = (18, 18, 20)
+            else:
+                timer_pixels = header[_HEADER_TIMER]
+            if timer := _recognize_timer(ocr, timer_pixels, min_confidence=0.75):
+                lines = list(anchor.lines)
+                box = lines[anchor.timer_index][0]
+                lines[anchor.timer_index] = (box, *timer)
+                self.cache.stats["timer_fast"] += 1
+                anchor.timer_key = timer_key
+                anchor.lines = lines
+                return lines
+
+        lines, _ = ocr(header)
+        self.cache.header_anchor = _header_anchor(header, lines)
+        return lines
+
     def parse_screen(self, img, ocr):
         """解析整帧画面，返回全流程结构化状态 dict"""
 
@@ -515,7 +627,7 @@ class VisionAnalyzer:
         if conversion is not None:
             state.update(stage=CONVERSION_STAGE, conversion=conversion)
             return state
-        res, _ = ocr(rgb[20:145, 100:1140])
+        res = self._read_header(rgb[20:145, 100:1140], ocr)
         state["skill_lines"] = [text for _, text, _ in res or []]
         has_log_tab = False
         has_lobby_title = False
@@ -558,20 +670,9 @@ class VisionAnalyzer:
                     v = _first_int(t)
                     if v is not None:
                         state["spent"] = v
-        if state["stage"] in ("final_bid", "clue_bid", "buy") and state["timer"] is None:
-            pad = np.full((48, 72, 3), (18, 18, 20), dtype=np.uint8)
-            pad[6:42, 18:54] = rgb[24:60, 622:658]
-            try:
-                t_res, _ = ocr(pad, use_det=False)
-                if t_res:
-                    raw_t = str(t_res[0][0]).strip()
-                    conf_t = float(t_res[0][1])
-                    if raw_t.isdigit() and conf_t >= 0.45:
-                        val_t = int(raw_t)
-                        if 0 <= val_t <= 60:
-                            state["timer"] = val_t
-            except Exception:
-                pass
+        if state["stage"] in _TIMER_STAGES and state["timer"] is None:
+            if timer := _recognize_timer(ocr, rgb[24:60, 622:658]):
+                state["timer"] = int(timer[0])
         if state["stage"] == "other" and has_log_tab:
             state["stage"] = "clue_log"
             tab_l = rgb[28:65, 700:830].astype(np.int16)

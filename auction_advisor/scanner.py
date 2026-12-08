@@ -2,6 +2,7 @@
 
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from queue import SimpleQueue
 from threading import Event
 
@@ -18,6 +19,16 @@ from .windows import is_game_foreground
 logger = logging.getLogger(__name__)
 
 
+def _scan_period(stage, timer, settle_saved, timing):
+    if stage in ("idle", "lobby", "other") or (stage == "settle" and settle_saved):
+        return timing["idle_period"]
+    if stage == "final_bid" and timer is not None and 0 < timer <= settings.FINAL_BID_SNIPE_SECONDS:
+        return timing["final_window_period"]
+    if stage in ("clue_bid", "final_bid", "settle", conversion.STAGE, confirmation.STAGE):
+        return timing["bid_period"]
+    return timing["active_period"]
+
+
 class ScanWorker:
     def __init__(self, capture_factory, create_ocr, vision, engine, store):
         self.capture_factory = capture_factory
@@ -31,6 +42,7 @@ class ScanWorker:
         self.pipeline = FramePipeline(self.session, engine)
 
     def _match_saved(self, record):
+        self.engine.reload_cell_ev(record["tier"])
         self.events.put(MatchSaved(record))
 
     def configure(self, options: ScanSettings):
@@ -41,8 +53,15 @@ class ScanWorker:
 
     def run(self):
         try:
-            with self.capture_factory() as capture:
-                self._scan(capture)
+            with self.capture_factory() as capture, ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="settlement-vision"
+            ) as settlement:
+                self.session.submit_settlement = settlement.submit
+                try:
+                    self._scan(capture)
+                finally:
+                    self.session.finish_settlement()
+                    self.session.submit_settlement = None
         except Exception as error:
             logger.exception("Capture worker stopped")
             self.events.put(ScanUpdate("无法开始识别", str(error), "#ff6666"))
@@ -50,6 +69,7 @@ class ScanWorker:
     def _scan(self, capture):
         previous = self.options
         ocr, backend, _, fallback = self.create_ocr(previous.ocr_device)
+        reported_backend = backend
         rule = tier_rules.get_tier_rule(previous.tier)
         self.events.put(OcrStatus(backend))
         self.events.put(
@@ -67,6 +87,7 @@ class ScanWorker:
         logger.info("扫描线程已启动 | 初始配置=%s", previous)
 
         while not self.stop_event.is_set():
+            self.session.poll_settlement()
             options = self.options
             if options.ocr_device != previous.ocr_device:
                 logger.info(
@@ -75,6 +96,7 @@ class ScanWorker:
                     options.ocr_device,
                 )
                 ocr, backend, _, fallback = self.create_ocr(options.ocr_device)
+                reported_backend = backend
                 self.events.put(OcrStatus(backend))
                 if fallback:
                     self.events.put(
@@ -106,7 +128,7 @@ class ScanWorker:
                 window_found = True
 
             preset = settings.SCAN_TIMING
-            delay = preset["sleep_buy"]
+            period = preset["active_period"]
             try:
                 t_grab0 = time.monotonic()
                 captured_in_foreground = is_game_foreground(rect)
@@ -117,29 +139,29 @@ class ScanWorker:
                 if (
                     last_thumb is not None
                     and last_thumb.shape == thumb.shape
-                    and last_stage in ("idle", "lobby", "buy", "clues_modal")
+                    and last_stage in ("idle", "lobby", "other")
                     and started - last_full_ts < preset["static_win"]
                     and float(np.abs(thumb - last_thumb).mean()) < 0.8
                 ):
                     logger.debug("静态帧跳过 | stage=%s grab=%dms", last_stage, grab_ms)
-                    self.stop_event.wait(
-                        preset[
-                            "sleep_idle"
-                            if last_stage in ("idle", "lobby")
-                            else "sleep_buy"
-                        ]
-                    )
+                    self.stop_event.wait(max(preset["min_pause"], preset["idle_period"] - (time.monotonic() - started)))
                     continue
                 last_thumb = thumb
                 last_full_ts = started
                 t_vis0 = time.monotonic()
+                before_retries = getattr(ocr, "cpu_retries", 0)
                 state = self.vision.parse_screen(img, ocr)
                 vis_ms = int((time.monotonic() - t_vis0) * 1000)
+                cpu_retries = getattr(ocr, "cpu_retries", 0) - before_retries
+                frame_backend = f"{backend} · CPU补算" if cpu_retries else backend
+                if frame_backend != reported_backend:
+                    reported_backend = frame_backend
+                    self.events.put(OcrStatus(frame_backend))
                 prev_stage = last_stage
                 last_stage = state.get("stage") or "idle"
                 t_adv0 = time.monotonic()
                 update = self._process_state(
-                    img, state, last_stage, rect, started, backend, options,
+                    img, state, last_stage, rect, started, frame_backend, options,
                     t_grab0, captured_in_foreground,
                 )
                 adv_ms = int((time.monotonic() - t_adv0) * 1000)
@@ -170,9 +192,11 @@ class ScanWorker:
                     cache_tag = (
                         f" | 缓存: 棋盘 {snap['board_hit']}/{snap['board_hit'] + snap['board_miss']}"
                         f" OCR {snap['ocr_hit']}/{snap['ocr_hit'] + snap['ocr_miss']}"
+                        f" 图鉴 {snap['art_hit']}/{snap['art_hit'] + snap['art_miss']}"
+                        f" 快速读秒 {snap['timer_fast']}"
                     )
                 logger.info(
-                    "帧链路 | stage=%s%s | 耗时: 截图=%dms 视觉OCR=%dms 估值=%dms 总计=%dms 年龄=%dms"
+                    "帧链路 | stage=%s%s | 耗时: 截图=%dms 视觉OCR=%dms 后处理=%dms 总计=%dms 年龄=%dms"
                     " | 棋盘=%d件 线索=%d%s%s%s | 建议=%s",
                     stage_tag,
                     timer_tag,
@@ -189,18 +213,11 @@ class ScanWorker:
                     update.head,
                 )
                 self.events.put(update)
-                if (
-                    last_stage in ("idle", "lobby")
-                    or last_stage == "settle"
-                    and self.session.settle_saved
-                ):
-                    delay = preset["sleep_idle"]
-                elif last_stage in ("clue_bid", "final_bid", "settle", conversion.STAGE, confirmation.STAGE):
-                    delay = preset["sleep_bid"]
+                period = _scan_period(last_stage, update.timer, self.session.settle_saved, preset)
             except Exception as error:
                 logger.exception("Could not process a captured frame")
                 self.events.put(ScanUpdate("识别出错", str(error), "#ff6666"))
-            self.stop_event.wait(delay)
+            self.stop_event.wait(max(preset["min_pause"], period - (time.monotonic() - started)))
 
     def _process_state(
         self, img, state, stage, rect, started, backend, options,

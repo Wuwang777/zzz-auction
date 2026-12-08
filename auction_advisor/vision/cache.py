@@ -1,11 +1,4 @@
-"""视觉层的精确缓存与计时。
-
-两条规则决定了它一定是「行为不变」的：
-1. 缓存键是**参与计算的像素本身的摘要**，像素相同才命中；
-2. 命中时返回的是上次结果的深拷贝，下游随便改都不会污染缓存。
-
-不做近似哈希、不缩小搜索区、不改任何阈值 —— 那是另一个实验分支。
-"""
+"""视觉层的像素缓存与命中统计。"""
 
 from __future__ import annotations
 
@@ -59,6 +52,9 @@ class VisionCache:
     def __init__(self, ocr_capacity: int = 300):
         self.ocr_capacity = ocr_capacity
         self._ocr: OrderedDict = OrderedDict()
+        self._ocr_engine = None
+        self.header_anchor = None
+        self._artwork: OrderedDict = OrderedDict()
         self._board_key = None
         self._board_value = None
         self.stats = {
@@ -66,6 +62,9 @@ class VisionCache:
             "board_miss": 0,
             "ocr_hit": 0,
             "ocr_miss": 0,
+            "timer_fast": 0,
+            "art_hit": 0,
+            "art_miss": 0,
         }
 
     # ---------------------------------------------------------------- 棋盘
@@ -81,10 +80,31 @@ class VisionCache:
         # 存副本：调用方拿到的对象还会被下游改写
         self._board_value = copy_board(value)
 
-    def board_key(self, rgb: np.ndarray, orig_size) -> tuple:
+    def board_key(self, rgb: np.ndarray, original, artwork_box) -> tuple:
         x0, y0, x1, y1 = BOARD_CACHE_BOX
         region = rgb[y0:y1, x0:x1]
-        return (_digest(region), rgb.shape, orig_size)
+        source = None
+        if original.size != (rgb.shape[1], rgb.shape[0]):
+            ax0, ay0, ax1, ay1 = artwork_box
+            sx = original.width / rgb.shape[1]
+            sy = original.height / rgb.shape[0]
+            patch = original.crop((ax0 * sx, ay0 * sy, ax1 * sx, ay1 * sy))
+            source = hashlib.blake2b(patch.tobytes(), digest_size=16).digest()
+        return (_digest(region), rgb.shape, original.size, original.mode, source)
+
+    def art_get(self, key):
+        result = self._artwork.get(key, _MISS)
+        if result is _MISS:
+            self.stats["art_miss"] += 1
+        else:
+            self.stats["art_hit"] += 1
+            self._artwork.move_to_end(key)
+        return result
+
+    def art_put(self, key, value):
+        self._artwork[key] = value
+        if len(self._artwork) > 512:
+            self._artwork.popitem(last=False)
 
     # ---------------------------------------------------------------- OCR
     def ocr_get(self, key):
@@ -103,9 +123,19 @@ class VisionCache:
             self._ocr.popitem(last=False)
 
     def wrap_ocr(self, ocr):
-        if ocr is None or isinstance(ocr, CachedOcr):
+        if isinstance(ocr, CachedOcr) and ocr._cache is self:
+            self.activate_ocr(ocr._ocr)
             return ocr
-        return CachedOcr(ocr, self)
+        if isinstance(ocr, CachedOcr):
+            ocr = ocr._ocr
+        self.activate_ocr(ocr)
+        return CachedOcr(ocr, self) if ocr is not None else None
+
+    def activate_ocr(self, engine):
+        if self._ocr_engine is not engine:
+            self._ocr_engine = engine
+            self._ocr.clear()
+            self.header_anchor = None
 
     # ---------------------------------------------------------------- 观测
     def snapshot(self) -> dict:
@@ -130,6 +160,7 @@ class CachedOcr:
         self._cache = cache
 
     def __call__(self, img, *args, **kwargs):
+        self._cache.activate_ocr(self._ocr)
         arr = img if isinstance(img, np.ndarray) else np.asarray(img)
         key = (
             arr.shape,

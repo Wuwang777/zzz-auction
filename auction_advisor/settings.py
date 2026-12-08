@@ -26,8 +26,10 @@ OCR_CPU_THREADS = 4
 OCR_GPU_HELPER_THREADS = 2
 
 SCAN_TIMING = {
-    "sleep_idle": 1.8,
-    "sleep_buy": 1.15,
-    "sleep_bid": 0.8,
+    "idle_period": 1.8,
+    "active_period": 0.45,
+    "bid_period": 0.30,
+    "final_window_period": 0.20,
+    "min_pause": 0.025,
     "static_win": 3.2,
 }

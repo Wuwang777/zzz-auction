@@ -405,12 +405,27 @@ class Desktop:
         self.scan_thread.start()
         try:
             shown_revision = 0
+            queued_event = None
             while not self.closed.is_set():
-                try:
-                    event = self.worker.events.get(timeout=0.1)
-                except Empty:
-                    event = None
+                if queued_event is None:
+                    try:
+                        event = self.worker.events.get(timeout=0.1)
+                    except Empty:
+                        event = None
+                else:
+                    event, queued_event = queued_event, None
                 if isinstance(event, ScanUpdate):
+                    # Prefer the latest captured frame if publishing or clicking fell behind.
+                    if event.captured_at:
+                        for _ in range(16):
+                            try:
+                                newest = self.worker.events.get_nowait()
+                            except Empty:
+                                break
+                            if not isinstance(newest, ScanUpdate) or not newest.captured_at:
+                                queued_event = newest
+                                break
+                            event = newest
                     payload = update_payload(event)
                     options = self.worker.options
                     current = event.retention is None or event.retention == (options.keep_z, options.keep_s)

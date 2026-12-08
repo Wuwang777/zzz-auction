@@ -1,8 +1,10 @@
 import json
+from concurrent.futures import Future
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -39,6 +41,20 @@ class SettlementBoardTests(unittest.TestCase):
         self.assertEqual([item["exact_value"] for item in board["items"]], [100000, 500000])
         self.assertEqual(self.reader.read(self.image, 600050)["status"], "partial")
 
+    def test_same_board_reuses_result_across_changes_outside_the_grid(self):
+        read = self.reader._read_normalized
+        with patch.object(self.reader, "_read_normalized", wraps=read) as analyze:
+            first = self.reader.read(self.image, 600000)
+            original_value = first["items"][0]["exact_value"]
+            first["items"][0]["exact_value"] = 0
+            self.image.putpixel((50, 50), (255, 255, 255))
+            self.assertEqual(self.reader.read(self.image, 600000)["items"][0]["exact_value"], original_value)
+            analyze.assert_called_once()
+            self.image.putpixel((910, 310), (255, 255, 255))
+            self.reader.read(self.image, 600000)
+            self.reader.read(self.image, 600050)
+            self.assertEqual(analyze.call_count, 3)
+
     def test_session_stores_settlement_board_separately_from_pre_auction(self):
         with TemporaryDirectory() as path:
             store = MatchStore(Path(path))
@@ -71,6 +87,40 @@ class SettlementBoardTests(unittest.TestCase):
             self.assertEqual(list(store.root.rglob("*.png")), [])
             self.assertEqual(len(list(store.iter_matches())), 1)
             self.assertEqual(len(list(store.iter_history())), 1)
+
+    def test_pending_settlement_saves_to_original_match_after_leaving_the_screen(self):
+        with TemporaryDirectory() as path:
+            store = MatchStore(Path(path))
+            saved = []
+            submissions = []
+            session = MatchSession(store, saved.append, self.reader.read)
+            session.active = True
+            old_match = session.match_id = "match_20261207_210351"
+
+            def submit(read, *args):
+                future = Future()
+                submissions.append((future, read, args))
+                return future
+
+            session.submit_settlement = submit
+            frame = {"stage": "settle", "settle": {"box_value": 600000, "winner_cost": 700000}}
+            for _ in range(3):
+                session.update(self.image, frame, {})
+            self.assertEqual(len(submissions), 1)
+            self.assertFalse(saved)
+
+            session.update_flow_flags({"stage": "lobby"})
+            session.collect_text_clues({"stage": "buy", "round_num": 1})
+            self.assertNotEqual(session.match_id, old_match)
+            future, read, args = submissions[0]
+            self.assertIsNot(args[0], self.image)
+            future.set_result(read(*args))
+            session.poll_settlement()
+            session.poll_settlement()
+            self.assertEqual(len(saved), 1)
+            self.assertEqual(saved[0]["match_id"], old_match)
+            self.assertEqual(saved[0]["settled_board"]["status"], "complete")
+            self.assertFalse(session.settle_saved)
 
     def test_disambiguates_lookalike_item_using_box_value(self):
         from auction_advisor.settlement_board import _Item, _board_record, _disambiguate_by_box_value

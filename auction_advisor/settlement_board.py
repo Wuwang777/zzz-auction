@@ -1,8 +1,11 @@
 """Extract the fully revealed 12×10 board from a settlement screenshot."""
 
-from collections import defaultdict
+import hashlib
+from collections import OrderedDict, defaultdict
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from functools import lru_cache
+from math import ceil
 
 import numpy as np
 from PIL import Image
@@ -19,6 +22,10 @@ MIN_ART_SCORE = 0.72
 AMBIGUOUS_SCORE_GAP = 0.06
 MAX_DISAMBIGUATE_CANDIDATES = 4
 MAX_AMBIGUOUS_ITEMS = 8
+# Leave room for both seam strips and artwork sampled past the outer grid edge.
+_BOARD_SPAN = min(COLUMNS[-1] - COLUMNS[0], ROWS_Y[-1] - ROWS_Y[0])
+_READ_PAD = max(4, ceil(_BOARD_SPAN * (max(ART_SCALES) - 1) / 2))
+_READ_BOX = (COLUMNS[0] - _READ_PAD, ROWS_Y[0] - _READ_PAD, COLUMNS[-1] + _READ_PAD, ROWS_Y[-1] + _READ_PAD)
 
 
 def _normalize(image):
@@ -88,6 +95,7 @@ class SettlementBoardReader:
             shape: (cards, np.stack([card["vec"] for card in cards]))
             for shape, cards in by_shape.items() if cards
         }
+        self._boards = OrderedDict()
 
     def _recognize(self, image, cells):
         r, r_end = min(row for row, _ in cells), max(row for row, _ in cells) + 1
@@ -168,6 +176,18 @@ class SettlementBoardReader:
 
     def read(self, image, box_value):
         image = _normalize(image)
+        pixels = image.crop(_READ_BOX).tobytes()
+        key = (box_value, hashlib.blake2b(pixels, digest_size=16).digest())
+        if key in self._boards:
+            self._boards.move_to_end(key)
+            return deepcopy(self._boards[key])
+        board = self._read_normalized(image, box_value)
+        self._boards[key] = deepcopy(board)
+        if len(self._boards) > 3:
+            self._boards.popitem(last=False)
+        return board
+
+    def _read_normalized(self, image, box_value):
         gray = np.asarray(image.convert("L"))
         occupied = frozenset(
             (r, c) for r in range(ROWS) for c in range(COLS)

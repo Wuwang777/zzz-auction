@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -64,6 +65,25 @@ class BoardCacheTests(unittest.TestCase):
         second = self.vision.parse_board(img)
         self.assertNotIn({"r": 99, "c": 99}, second["items"])
 
+    def test_unchanged_item_reuses_its_original_resolution_artwork(self):
+        original = _frame().resize((1920, 1080), Image.Resampling.BILINEAR)
+        draw = ImageDraw.Draw(original)
+        draw.rectangle((267, 236, 299, 301), fill="black")
+        draw.rectangle((300, 236, 335, 301), fill="white")
+        rgb = np.asarray(original.resize((1280, 720), Image.Resampling.BILINEAR))
+        coords = (178, 157, 223, 202)
+        from auction_advisor.vision.parse import _art_feature
+
+        with patch("auction_advisor.vision.parse._art_feature", wraps=_art_feature) as feature:
+            first = self.vision._match_full_artwork(original, rgb, "Z", 1, 1, *coords)
+            self.assertEqual(feature.call_count, 8)
+            original.putpixel((20, 20), (0, 0, 0))
+            self.assertEqual(self.vision._match_full_artwork(original, rgb, "Z", 1, 1, *coords), first)
+            self.assertEqual(feature.call_count, 8)
+            original.putpixel((300, 270), (255, 0, 0))
+            self.vision._match_full_artwork(original, rgb, "Z", 1, 1, *coords)
+            self.assertEqual(feature.call_count, 16)
+
 
 class OcrCacheTests(unittest.TestCase):
     def test_identical_input_hits_once(self):
@@ -107,6 +127,14 @@ class OcrCacheTests(unittest.TestCase):
             cache.ocr_put(("k", index), index)
         self.assertEqual(cache.snapshot()["ocr_entries"], 2)
 
+    def test_switching_engines_drops_pixel_results_and_header_anchor(self):
+        cache = VisionCache()
+        pixels = np.zeros((26, 180, 3), dtype=np.uint8)
+        self.assertEqual(cache.wrap_ocr(lambda _: "cpu")(pixels), "cpu")
+        cache.header_anchor = object()
+        self.assertEqual(cache.wrap_ocr(lambda _: "gpu")(pixels), "gpu")
+        self.assertIsNone(cache.header_anchor)
+
 
 class ParseScreenCacheTests(unittest.TestCase):
     def test_second_pass_reuses_every_ocr_region(self):
@@ -127,6 +155,40 @@ class ParseScreenCacheTests(unittest.TestCase):
         snap = vision.cache.snapshot()
         self.assertEqual(snap["ocr_miss"], first)
         self.assertEqual(snap["ocr_hit"], first)
+
+    def test_timer_only_reuses_header_and_an_unreadable_timer_retries_detection(self):
+        root = Path(__file__).resolve().parent.parent
+        vision = VisionAnalyzer(load_resources(root / "assets").templates)
+        header_reads = []
+
+        def box(x, y, w):
+            return [(x, y), (x + w, y), (x + w, y + 18), (x, y + 18)]
+
+        def fake_ocr(arr, *, use_det=True):
+            if not use_det:
+                return [("7" if arr[6, 18, 0] == 7 else "?", 0.99)], None
+            if arr.shape != (125, 1040, 3):
+                return [], None
+            header_reads.append(1)
+            label = "出价阶段" if arr[0, 0, 0] == 0 else "线索购买"
+            return [(box(380, 9, 78), label, 0.9), (box(526, 10, 20), str(arr[4, 522, 0]), 0.9)], None
+
+        frame = Image.new("RGB", (1280, 720))
+        frame.putpixel((622, 24), (8, 0, 0))
+        first = vision.parse_screen(frame, fake_ocr)
+        frame.putpixel((622, 24), (7, 0, 0))
+        fast = vision.parse_screen(frame, fake_ocr)
+        self.assertEqual(first["timer"], 8)
+        self.assertEqual(fast, dict(first, timer=7, skill_lines=["出价阶段", "7"]))
+        self.assertEqual(len(header_reads), 1)
+
+        frame.putpixel((622, 24), (6, 0, 0))
+        self.assertEqual(vision.parse_screen(frame, fake_ocr)["timer"], 6)
+        frame.putpixel((100, 20), (1, 0, 0))
+        frame.putpixel((622, 24), (7, 0, 0))
+        self.assertEqual(vision.parse_screen(frame, fake_ocr)["stage"], "buy")
+        self.assertEqual(len(header_reads), 3)
+        self.assertEqual(vision.cache.stats["timer_fast"], 1)
 
 
 class VisionTimingTests(unittest.TestCase):

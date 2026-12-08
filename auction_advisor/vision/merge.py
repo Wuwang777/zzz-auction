@@ -3,7 +3,9 @@
 import logging
 import re
 import time
+from concurrent.futures import Future
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import datetime
 
 from .. import settings as build_config, tier_rules
@@ -14,6 +16,14 @@ from ..settings import FINAL_BID_SNIPE_SECONDS
 
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class _PendingMatch:
+    record: dict
+    summary: dict
+    board: Future | None
+    retry_at: float = 0.0
 
 
 class MatchSession:
@@ -37,6 +47,8 @@ class MatchSession:
         self.was_declined = False
         self.decline_reason = ""
         self.entering_room = False
+        self.submit_settlement = None
+        self._pending_matches = []
         self.reset()
 
     def reset(self):
@@ -47,7 +59,6 @@ class MatchSession:
         self.last_board_has_timer = False
         self.last_ev = None
         self.valuation_trace = []
-        self.last_board_img = None
         self.max_bid_seen = 0
         self.clues_seen = []
         self.clue_bids_seen = []
@@ -64,6 +75,8 @@ class MatchSession:
         self.settle_val = None
         self.settle_stable = 0
         self.settle_saved = False
+        self._settle_queued = False
+        self._settlement_job = None
         self.last_settle_img = None
         self.last_settle_info = None
         self.settled_board = None
@@ -93,7 +106,7 @@ class MatchSession:
         return None
 
     def _start_new_match(self):
-        if self.active and not self.settle_saved and self.last_settle_info is not None:
+        if self.active and not (self.settle_saved or self._settle_queued) and self.last_settle_info is not None:
             self._flush(self.last_settle_img, self.last_settle_info)
         self.reset()
         self.active = True
@@ -136,7 +149,7 @@ class MatchSession:
         if st == "matching":
             if (
                 self.active
-                and not self.settle_saved
+                and not (self.settle_saved or self._settle_queued)
                 and self.last_settle_info is not None
             ):
                 self._flush(self.last_settle_img, self.last_settle_info)
@@ -151,11 +164,11 @@ class MatchSession:
         if st == "lobby":
             if (
                 self.active
-                and not self.settle_saved
+                and not (self.settle_saved or self._settle_queued)
                 and self.last_settle_info is not None
             ):
                 self._flush(self.last_settle_img, self.last_settle_info)
-            if self.settle_saved:
+            if self.settle_saved or self._settle_queued:
                 self.reset()
             if self.saw_match_found:
                 if self.saw_explicit_decline:
@@ -200,13 +213,13 @@ class MatchSession:
     def _check_new_match_boundary(self, state):
         stage = state["stage"]
         if stage == "stage_popup" and state.get("round_num") == 1:
-            if not self.active or self.settle_saved:
+            if not self.active or self.settle_saved or self._settle_queued:
                 self._start_new_match()
             return
         if stage not in ("buy", "public", "clue_bid", "clue_log", "rush", "final_bid"):
             return
         rn = state.get("round_num", 0)
-        if self.settle_saved:
+        if self.settle_saved or self._settle_queued:
             if stage == "final_bid" or rn == 5:
                 return
             self._start_new_match()
@@ -380,7 +393,6 @@ class MatchSession:
                     if stage == "final_bid" and tmr is not None and tmr >= 1:
                         self.last_board_has_timer = True
                     self.last_ev = ev
-                    self.last_board_img = img.copy()
             if stage == "buy" and state.get("clues"):
                 texts = [c["text"] for c in state["clues"] if c["text"]]
                 if texts and (
@@ -405,40 +417,86 @@ class MatchSession:
                     return
                 return
             return
-        if stage == "settle":
-            if self.active:
-                if not self.settle_saved:
-                    s = state.get("settle") or {}
-                    bv = s.get("box_value")
-                    min_valid_bv = 1500000 if self.tier == "vip" else 500000
-                    if bv is not None:
-                        if bv >= min_valid_bv:
-                            self.last_settle_info = s
-                            if bv == self.settle_val:
-                                self.settle_stable += 1
-                            else:
-                                self.settle_val = bv
-                                self.settle_stable = 1
-                                self.settled_board = None
-                                self.settle_board_attempts = 0
-                            if self.settled_board is None:
-                                self.last_settle_img = img.copy()
-                            if self.settle_stable >= 2:
-                                self._capture_settled_board(img, bv)
-                                if self.settled_board["status"] == "complete" or self.settle_board_attempts >= 3:
-                                    self._flush(self.last_settle_img, s)
+        if stage != "settle" or not self.active or self.settle_saved or self._settle_queued:
+            return
+        settle = state.get("settle") or {}
+        box_value = settle.get("box_value")
+        minimum = 1500000 if self.tier == "vip" else 500000
+        if box_value is None or box_value < minimum:
+            return
+        self.last_settle_info = settle
+        self.last_settle_img = img
+        if box_value != self.settle_val:
+            if self._settlement_job is not None:
+                self._settlement_job.cancel()
+                self._settlement_job = None
+            self.settle_val = box_value
+            self.settle_stable = 0
+            self.settled_board = None
+            self.settle_board_attempts = 0
+        self.settle_stable += 1
+        self.poll_settlement()
+        if not self.settle_saved and self.settle_stable >= 2 and self._settlement_job is None:
+            if not self._settlement_ready():
+                self._request_settlement(img, box_value)
+            if self._settlement_ready():
+                self._flush(img, settle)
 
-    def _capture_settled_board(self, image, box_value):
+    def _request_settlement(self, image, box_value):
+        if self.submit_settlement is None:
+            self._accept_settlement(self._read_settlement(image, box_value, self.match_id))
+        else:
+            self._settlement_job = self.submit_settlement(self._read_settlement, image.copy(), box_value, self.match_id)
+
+    def _read_settlement(self, image, box_value, match_id):
+        started = time.monotonic()
         try:
             candidate = self.read_settled_board(image, box_value)
-        except (OSError, ValueError):
-            logger.exception("无法解析结算棋盘 | match_id=%s", self.match_id)
+        except Exception:
+            logger.exception("无法解析结算棋盘 | match_id=%s", match_id)
             candidate = unavailable_board(box_value)
+        logger.info("结算棋盘 | match_id=%s status=%s 耗时=%dms", match_id, candidate["status"],
+                    (time.monotonic() - started) * 1000)
+        return candidate
+
+    def _accept_settlement(self, candidate):
         self.settle_board_attempts += 1
         current = self.settled_board
         if current is None or self._settled_board_quality(candidate) > self._settled_board_quality(current):
             self.settled_board = candidate
-            self.last_settle_img = image.copy()
+
+    def _settlement_ready(self):
+        return self.settled_board is not None and (
+            self.settled_board["status"] == "complete" or self.settle_board_attempts >= 3
+        )
+
+    def poll_settlement(self, *, wait=False):
+        still_pending = []
+        for pending in self._pending_matches:
+            if not wait and (pending.retry_at > time.monotonic() or (pending.board and not pending.board.done())):
+                still_pending.append(pending)
+                continue
+            if pending.board is not None:
+                candidate = pending.board.result()
+                current = pending.record["settled_board"]
+                if current is None or self._settled_board_quality(candidate) > self._settled_board_quality(current):
+                    pending.record["settled_board"] = candidate
+                pending.board = None
+            if not self._save_match(pending.record, pending.summary):
+                pending.retry_at = time.monotonic() + 1.0
+                still_pending.append(pending)
+        self._pending_matches = still_pending
+
+        if self._settlement_job is not None and self._settlement_job.done():
+            self._accept_settlement(self._settlement_job.result())
+            self._settlement_job = None
+            if self._settlement_ready():
+                self._flush(self.last_settle_img, self.last_settle_info)
+
+    def finish_settlement(self):
+        if self.last_settle_info is not None and not (self.settle_saved or self._settle_queued):
+            self._flush(self.last_settle_img, self.last_settle_info)
+        self.poll_settlement(wait=True)
 
     @staticmethod
     def _settled_board_quality(board):
@@ -452,6 +510,7 @@ class MatchSession:
         if (
             not self.active
             or self.settle_saved
+            or self._settle_queued
             or (build_config.MID_ONLY and (self.vip_latched or self.unsupported_agent_latched))
             or stage not in ("buy", "public", "clue_bid", "clue_log", "rush", "final_bid")
         ):
@@ -488,8 +547,8 @@ class MatchSession:
 
     def _flush(self, settle_img, settle_info):
         tv = settle_info.get("box_value")
-        if self.settled_board is None:
-            self._capture_settled_board(settle_img, tv)
+        if self.settled_board is None and self._settlement_job is None:
+            self._request_settlement(settle_img, tv)
         wc = settle_info.get("winner_cost")
         won = bool(settle_info.get("won"))
         fee = 100000 if self.tier == "vip" else 50000
@@ -518,11 +577,11 @@ class MatchSession:
             "pre_auction": self.last_board_state,
             "settled_board": self.settled_board,
             "prediction": self.last_ev,
-            "valuation_trace": self.valuation_trace,
+            "valuation_trace": list(self.valuation_trace),
             "max_bid_seen": self.max_bid_seen,
-            "clues_seen": self.clues_seen,
-            "clue_bids_seen": self.clue_bids_seen,
-            "text_clues": self.text_clues,
+            "clues_seen": list(self.clues_seen),
+            "clue_bids_seen": list(self.clue_bids_seen),
+            "text_clues": list(self.text_clues),
             "settle": settle_enriched,
         }
         summary = {
@@ -537,21 +596,32 @@ class MatchSession:
             "pred_cap": (self.last_ev or {}).get("max_bid"),
             "known_pct": (self.last_ev or {}).get("known_pct"),
         }
+        if self._settlement_job is not None:
+            self._pending_matches.append(_PendingMatch(rec, summary, self._settlement_job))
+            self._settlement_job = None
+            self._settle_queued = True
+        elif not self._save_match(rec, summary):
+            self._pending_matches.append(_PendingMatch(rec, summary, None, time.monotonic() + 1.0))
+            self._settle_queued = True
+
+    def _save_match(self, rec, summary):
         try:
-            self.store.save_match(rec, self.last_board_img, settle_img, summary)
+            self.store.save_match(rec, summary=summary)
         except (OSError, TypeError, ValueError):
-            logger.exception("Could not save match %s", self.match_id)
-            return
-        self.last_flushed_pnl = my_pnl_f
-        self.last_flushed_ev = summary["pred_ev"]
-        self.settle_saved = True
+            logger.exception("Could not save match %s", rec["match_id"])
+            return False
+        if self.match_id == rec["match_id"]:
+            self.last_flushed_pnl = summary["my_pnl"]
+            self.last_flushed_ev = summary["pred_ev"]
+            self.settle_saved = True
         logger.info(
             "对局结算已保存 | match_id=%s tier=%s box=%s cost=%s my_pnl=%s pred_ev=%s",
-            self.match_id,
-            self.tier,
+            rec["match_id"],
+            rec["tier"],
             summary["box_value"],
             summary["winner_cost"],
-            my_pnl_f,
+            summary["my_pnl"],
             summary["pred_ev"],
         )
         self.on_saved(rec)
+        return True
