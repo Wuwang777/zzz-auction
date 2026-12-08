@@ -94,11 +94,11 @@ class OverlayTests(TestCase):
         h = resolve_action_hints("final_bid", {}, {"headline": "👑 已领先 (200万) | 上限 250万"})
         self.assertEqual(h, ())
 
-        # Settle: highlight Next only after match record is saved / headline prompts Next
-        h = resolve_action_hints("settle", {}, {"headline": "⏳ 正在开箱统计并保存（真值 322.9万）…"}, {"settle_saved": False})
-        self.assertEqual(h, ())
-
-        h = resolve_action_hints("settle", {}, {"headline": "🏁 本局 +2.2万 | 真值 322.9万 → 请点下方「下一步」"}, {"settle_saved": True})
+        advice = {"headline": "🏁 本局 +2.2万 | 真值 322.9万 → 请点下方「下一步」"}
+        for saved, stable in ((False, False), (True, False), (False, True)):
+            ctx = {"settle_saved": saved, "settle_reveal_stable": stable}
+            self.assertEqual(resolve_action_hints("settle", {}, advice, ctx), ())
+        h = resolve_action_hints("settle", {}, advice, {"settle_saved": True, "settle_reveal_stable": True})
         self.assertEqual([x.key for x in h], ["settle_next"])
 
     def test_final_bid_only_recommends_bidding_at_or_below_5_seconds(self):

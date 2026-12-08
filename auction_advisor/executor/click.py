@@ -140,6 +140,14 @@ def _move_cursor_bezier(rect, target, *, rng=None):
     return True
 
 
+def _settlement_value_patch(image):
+    # The settlement OCR reads the box value in the left column of this panel.
+    width, height = image.size
+    x0, y0, x1, y1 = 260, 300, 560, 375
+    return image.crop((round(x0 * width / 1280), round(y0 * height / 720),
+                       round(x1 * width / 1280), round(y1 * height / 720))).tobytes()
+
+
 def capture_action_patches(image, bounds, hint):
     width, height = image.size
     left, top = bounds["left"], bounds["top"]
@@ -161,11 +169,14 @@ def capture_action_patches(image, bounds, hint):
         areas += ((0.75 * width, 0.23 * height, 0.91 * width, 0.60 * height),)
     elif hint.key.startswith("bid_slot_"):
         areas += ((x1 - left - 0.09 * width, y1 - top, x1 - left, y2 - top),)
-    return tuple(
+    patches = tuple(
         image.crop(tuple(round(value) for value in area))
         .resize(PATCH_SIZE, Image.Resampling.BILINEAR).tobytes()
         for area in areas
     )
+    if hint.key == "settle_next":
+        patches += (_settlement_value_patch(image),)
+    return patches
 
 
 def _capture_current(rect):
@@ -181,6 +192,12 @@ def _same_screen(rect, hint, expected):
     if not expected or (image := _capture_current(rect)) is None:
         return False
     current = capture_action_patches(image, rect, hint)
+    if len(expected) != len(current):
+        return False
+    if hint.key == "settle_next":
+        if expected[-1] != current[-1]:
+            return False
+        expected, current = expected[:-1], current[:-1]
     for index, (before, after) in enumerate(zip(expected, current, strict=True)):
         old_pixels = np.frombuffer(before, dtype=np.uint8).astype(np.int16)
         new_pixels = np.frombuffer(after, dtype=np.uint8)
@@ -191,7 +208,15 @@ def _same_screen(rect, hint, expected):
     return True
 
 
-def _click(rect, hint):
+def _same_settlement_value(rect, expected):
+    try:
+        image = _capture_current(rect)
+    except (OSError, ScreenShotError):
+        return False
+    return image is not None and _settlement_value_patch(image) == expected
+
+
+def _click(rect, hint, *, verify=None):
     hwnd = rect["hwnd"]
     bounds = client_rect(hwnd)
     if not bounds or any(rect[key] != value for key, value in bounds.items()):
@@ -208,6 +233,8 @@ def _click(rect, hint):
     if not is_game_foreground(rect) or _f4_pressed():
         return "已停止或游戏窗口已离开前台"
     sleep(random.uniform(0.012, 0.032))
+    if verify is not None and not verify():
+        return "结算估值画面已变化，等待重新识别"
     events = (Input * 2)(Input(0, MouseInput(dwFlags=0x02)), Input(0, MouseInput(dwFlags=0x04)))
     count = user32.SendInput(2, events, ctypes.sizeof(Input))
     if count == 1:
@@ -260,6 +287,9 @@ class Takeover:
         hint = next((h for h in update.action_hints if not h.secondary), None)
         if not hint:
             return "等待可执行的建议"
+        settle_next = hint.key == "settle_next"
+        if settle_next and (update.stage != "settle" or not update.settle_saved or not update.settle_reveal_stable):
+            return "等待结算估值连续 3 秒不变"
         conversion = hint.key.startswith("conversion_")
         if not update.captured_in_foreground or not is_game_foreground(rect):
             return "请将游戏窗口切到前台"
@@ -281,7 +311,7 @@ class Takeover:
                 image = _capture_current(rect)
                 if image is None or not action_matches(image, update.retention or (False, False), hint.key):
                     return "藏品选择或按钮状态已变化，等待重新识别"
-            elif popup or age > MAX_FRAME_AGE:
+            elif popup or settle_next or age > MAX_FRAME_AGE:
                 if not _same_screen(rect, hint, update.action_patches):
                     return "画面或按钮已变化，等待重新识别"
         except (OSError, ScreenShotError):
@@ -294,7 +324,10 @@ class Takeover:
                 return None
             if age > MAX_RECHECK_AGE or (update.stage == "final_bid" and update.timer <= age):
                 return "建议已过期，等待重新识别"
-            result = _click(rect, hint)
+            if settle_next:
+                result = _click(rect, hint, verify=lambda: _same_settlement_value(rect, update.action_patches[-1]))
+            else:
+                result = _click(rect, hint)
             if result is True:
                 self.last_click = now
                 if popup:

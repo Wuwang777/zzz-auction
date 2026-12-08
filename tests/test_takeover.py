@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 
 from auction_advisor.action_hints import resolve_action_hints
 from auction_advisor.scanner import ScanUpdate
-from auction_advisor.executor.click import Takeover, _same_screen, _target_point, capture_action_patches
+from auction_advisor.executor.click import Takeover, _same_screen, _same_settlement_value, _target_point, capture_action_patches
 
 
 class TakeoverTests(unittest.TestCase):
@@ -104,6 +104,43 @@ class TakeoverTests(unittest.TestCase):
             self.assertTrue(_same_screen({"hwnd": 1, **bounds}, hint, expected))
             ImageDraw.Draw(current).rectangle((1061, 260, 1183, 289), fill="white")
             self.assertFalse(_same_screen({"hwnd": 1, **bounds}, hint, expected))
+
+    def test_settlement_requires_stability_and_rechecks_even_a_fresh_suggestion(self):
+        takeover = Takeover()
+        hints = resolve_action_hints("settle", {}, {"headline": "下一步"},
+                                     {"settle_saved": True, "settle_reveal_stable": True})
+        frame = ScanUpdate("下一步", "", "", stage="settle", settle_saved=True, game_rect={"hwnd": 1},
+                           action_hints=hints, captured_in_foreground=True, captured_at=10.1,
+                           action_patches=(b"value",))
+        with patch("auction_advisor.executor.click.monotonic", return_value=10.0) as clock, patch(
+            "auction_advisor.executor.click._same_screen", return_value=False,
+        ) as recheck, patch("auction_advisor.executor.click._click", return_value=True) as click:
+            takeover.enable(True)
+            clock.return_value = 10.2
+            takeover.process(frame)
+            recheck.assert_not_called()
+            ready = replace(frame, settle_reveal_stable=True)
+            takeover.process(ready)
+            recheck.assert_called_once()
+            click.assert_not_called()
+            recheck.return_value = True
+            takeover.process(ready)
+            click.assert_called_once()
+            self.assertTrue(callable(click.call_args.kwargs["verify"]))
+
+    def test_settlement_recheck_rejects_a_change_in_the_value_pixels(self):
+        rect = {"hwnd": 1, "left": 0, "top": 0, "width": 1280, "height": 720}
+        hint, = resolve_action_hints("settle", {}, {"headline": "下一步"},
+                                     {"settle_saved": True, "settle_reveal_stable": True})
+        original = Image.new("RGB", (1280, 720))
+        expected = capture_action_patches(original, rect, hint)
+        current = original.copy()
+        with patch("auction_advisor.executor.click._capture_current", return_value=current):
+            self.assertTrue(_same_screen(rect, hint, expected))
+            self.assertTrue(_same_settlement_value(rect, expected[-1]))
+            current.putpixel((350, 337), (255, 255, 255))
+            self.assertFalse(_same_screen(rect, hint, expected))
+            self.assertFalse(_same_settlement_value(rect, expected[-1]))
 
     def test_overlay_center_matches_widescreen_letterbox(self):
         advice = {"headline": "🛒 建议买第 1 条 (3,000)"}

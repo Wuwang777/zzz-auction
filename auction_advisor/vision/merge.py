@@ -73,7 +73,7 @@ class MatchSession:
         self.saw_final_bid = False
         self.max_spent_seen = 0
         self.settle_val = None
-        self.settle_stable = 0
+        self.clear_settlement_observation()
         self.settle_saved = False
         self._settle_queued = False
         self._settlement_job = None
@@ -347,11 +347,33 @@ class MatchSession:
         )
         return cur_r in self.public_synced_rounds
 
-    def update(self, img, state, adv):
+    def clear_settlement_observation(self):
+        self._reveal_observation = None
+
+    @property
+    def settle_reveal_stable(self):
+        if self._reveal_observation is None:
+            return False
+        _, first_seen, last_seen = self._reveal_observation
+        return last_seen - first_seen >= build_config.SETTLEMENT_STABLE_SECONDS
+
+    def _observe_settlement_value(self, box_value, observed_at):
+        first_seen = observed_at
+        if self._reveal_observation is not None:
+            previous_value, previous_first, previous_last = self._reveal_observation
+            if (box_value == previous_value
+                    and 0 <= observed_at - previous_last <= build_config.SETTLEMENT_MAX_SAMPLE_GAP):
+                first_seen = previous_first
+        self._reveal_observation = (box_value, first_seen, observed_at)
+
+    def update(self, img, state, adv, *, captured_at=None):
+        stage = state["stage"]
+        if stage != "settle":
+            self.clear_settlement_observation()
         if build_config.MID_ONLY:
             if self.vip_latched or self.unsupported_agent_latched:
+                self.clear_settlement_observation()
                 return
-        stage = state["stage"]
         if stage in ("buy", "public", "clue_bid", "clue_log", "rush", "final_bid"):
             self._check_new_match_boundary(state)
             ev = adv.get("ev")
@@ -417,12 +439,16 @@ class MatchSession:
                     return
                 return
             return
-        if stage != "settle" or not self.active or self.settle_saved or self._settle_queued:
+        if stage != "settle" or not self.active:
             return
         settle = state.get("settle") or {}
         box_value = settle.get("box_value")
         minimum = 1500000 if self.tier == "vip" else 500000
         if box_value is None or box_value < minimum:
+            self.clear_settlement_observation()
+            return
+        self._observe_settlement_value(box_value, time.monotonic() if captured_at is None else captured_at)
+        if self.settle_saved or self._settle_queued:
             return
         self.last_settle_info = settle
         self.last_settle_img = img
@@ -431,12 +457,10 @@ class MatchSession:
                 self._settlement_job.cancel()
                 self._settlement_job = None
             self.settle_val = box_value
-            self.settle_stable = 0
             self.settled_board = None
             self.settle_board_attempts = 0
-        self.settle_stable += 1
         self.poll_settlement()
-        if not self.settle_saved and self.settle_stable >= 2 and self._settlement_job is None:
+        if self.settle_reveal_stable and self._settlement_job is None:
             if not self._settlement_ready():
                 self._request_settlement(img, box_value)
             if self._settlement_ready():
@@ -490,8 +514,6 @@ class MatchSession:
         if self._settlement_job is not None and self._settlement_job.done():
             self._accept_settlement(self._settlement_job.result())
             self._settlement_job = None
-            if self._settlement_ready():
-                self._flush(self.last_settle_img, self.last_settle_info)
 
     def finish_settlement(self):
         if self.last_settle_info is not None and not (self.settle_saved or self._settle_queued):

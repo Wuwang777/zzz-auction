@@ -8,6 +8,9 @@ RULE_UPDATE_NOTE = "规则更新于2026年12月5号"
 # 终拍抢价窗口（秒）：视觉/会话层判断是否需要高频探测的唯一阈值。
 FINAL_BID_SNIPE_SECONDS = 5
 
+SETTLEMENT_STABLE_SECONDS = 3.0
+SETTLEMENT_MAX_SAMPLE_GAP = 1.5
+
 RISK_PRESETS = {
     "conservative": {
         "short": "稳健",

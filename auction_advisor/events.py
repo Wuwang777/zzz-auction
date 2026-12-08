@@ -51,6 +51,7 @@ class ScanUpdate:
     agent_mode: str | None = None
     age_ms: int = 0
     perf: dict | None = None
+    settle_reveal_stable: bool = False
 
 
 @dataclass(frozen=True)

@@ -71,9 +71,10 @@ class SettlementBoardTests(unittest.TestCase):
             before_bid["bids"].append(500000)
             session.record_valuation(before_bid, advice, (), "conservative", 4)
             frame = {"stage": "settle", "settle": {"box_value": 600000, "winner_cost": 700000}}
-            session.update(self.image, frame, {})
+            for captured_at in (10.0, 11.0, 12.0):
+                session.update(self.image, frame, {}, captured_at=captured_at)
             self.assertFalse(updates)
-            session.update(self.image, frame, {})
+            session.update(self.image, frame, {}, captured_at=13.0)
             log_path = store.root / "20261207" / "210351_log.json"
             self.assertTrue(log_path.is_file())
             data = json.loads(log_path.read_text(encoding="utf-8"))
@@ -87,6 +88,52 @@ class SettlementBoardTests(unittest.TestCase):
             self.assertEqual(list(store.root.rglob("*.png")), [])
             self.assertEqual(len(list(store.iter_matches())), 1)
             self.assertEqual(len(list(store.iter_history())), 1)
+
+    def test_revealed_value_must_hold_three_seconds_after_last_change(self):
+        with TemporaryDirectory() as path, patch("auction_advisor.vision.merge.time.monotonic") as clock:
+            complete = self.reader.read(self.image, 600000)
+            saved = []
+            session = MatchSession(MatchStore(Path(path)), saved.append,
+                                   lambda image, value: dict(complete, box_value=value))
+            session.active = True
+            session.match_id = "match_20261207_210351"
+
+            def frame(at, value):
+                clock.return_value = at
+                session.update(self.image, {"stage": "settle", "settle": {"box_value": value}}, {})
+
+            frame(10.0, 600000)
+            frame(10.3, 600000)
+            self.assertFalse(saved, "two matching frames can still be part of the reveal")
+            frame(11.0, 700000)
+            frame(12.0, 700000)
+            frame(13.0, 700000)
+            frame(13.9, 700000)
+            self.assertFalse(saved)
+            frame(14.0, 700000)
+            self.assertEqual(len(saved), 1)
+            self.assertEqual(saved[0]["settle"]["box_value"], 700000)
+
+    def test_lost_observation_restarts_the_clock_even_after_the_match_was_saved(self):
+        session = MatchSession(None, None, None)
+        session.active = session.settle_saved = True
+
+        def frame(at, value=600000):
+            session.update(self.image, {"stage": "settle", "settle": {"box_value": value}}, {}, captured_at=at)
+
+        frame(10.0)
+        frame(13.0)  # An unobserved interval does not count as stable.
+        self.assertFalse(session.settle_reveal_stable)
+        frame(14.0)
+        frame(15.0, None)
+        frame(16.0)
+        frame(17.0)
+        frame(18.0)
+        self.assertFalse(session.settle_reveal_stable)
+        frame(19.0)
+        self.assertTrue(session.settle_reveal_stable)
+        frame(19.3, 700000)
+        self.assertFalse(session.settle_reveal_stable)
 
     def test_pending_settlement_saves_to_original_match_after_leaving_the_screen(self):
         with TemporaryDirectory() as path:
@@ -104,8 +151,8 @@ class SettlementBoardTests(unittest.TestCase):
 
             session.submit_settlement = submit
             frame = {"stage": "settle", "settle": {"box_value": 600000, "winner_cost": 700000}}
-            for _ in range(3):
-                session.update(self.image, frame, {})
+            for captured_at in (10.0, 11.0, 12.0, 13.0, 13.3):
+                session.update(self.image, frame, {}, captured_at=captured_at)
             self.assertEqual(len(submissions), 1)
             self.assertFalse(saved)
 

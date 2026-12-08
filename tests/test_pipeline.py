@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
@@ -10,8 +11,10 @@ from auction_advisor.action_hints import resolve_action_hints
 from auction_advisor.catalog import load_catalog
 from auction_advisor.events import ScanSettings
 from auction_advisor.pipeline import FramePipeline
+from auction_advisor.storage import MatchStore
 from auction_advisor.strategies import default_strategies_dir, load_strategies
 from auction_advisor.valuation import ValuationEngine
+from auction_advisor.vision.merge import MatchSession
 
 
 class StubSession:
@@ -138,6 +141,27 @@ class PipelineEquivalenceTests(unittest.TestCase):
                     [h.key for h in resolve_action_hints("final_bid", before, advice, {})],
                 )
                 self.assertIsNotNone(session.recorded)
+
+    def test_settlement_hint_uses_capture_timestamps(self):
+        with TemporaryDirectory() as path:
+            session = MatchSession(MatchStore(Path(path)), lambda _: None,
+                                   lambda image, value: {"status": "complete", "box_value": value})
+            session.active = True
+            session.match_id = "match_20261207_210351"
+            pipeline = FramePipeline(session, self._engine("1207"))
+            state = {"stage": "settle", "settle": {"box_value": 3_228_900}}
+            rect = {"hwnd": 1, "left": 0, "top": 0, "width": 1280, "height": 720}
+
+            def frame(at):
+                return pipeline.process(None, dict(state), "settle", rect, at, "cpu", ScanSettings(), captured_at=at)
+
+            for at in (10.0, 11.0, 12.0, 12.99):
+                update = frame(at)
+                self.assertFalse(update.action_hints)
+                self.assertFalse(update.settle_reveal_stable)
+            ready = frame(13.0)
+            self.assertTrue(ready.settle_reveal_stable)
+            self.assertEqual([hint.key for hint in ready.action_hints], ["settle_next"])
 
 if __name__ == "__main__":
     unittest.main()

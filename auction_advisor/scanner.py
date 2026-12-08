@@ -19,8 +19,8 @@ from .windows import is_game_foreground
 logger = logging.getLogger(__name__)
 
 
-def _scan_period(stage, timer, settle_saved, timing):
-    if stage in ("idle", "lobby", "other") or (stage == "settle" and settle_saved):
+def _scan_period(stage, timer, timing):
+    if stage in ("idle", "lobby", "other"):
         return timing["idle_period"]
     if stage == "final_bid" and timer is not None and 0 < timer <= settings.FINAL_BID_SNIPE_SECONDS:
         return timing["final_window_period"]
@@ -84,6 +84,7 @@ class ScanWorker:
         last_stage = "idle"
         last_full_ts = 0.0
         window_found = None
+        previous_rect = None
         logger.info("扫描线程已启动 | 初始配置=%s", previous)
 
         while not self.stop_event.is_set():
@@ -108,11 +109,15 @@ class ScanWorker:
                 last_thumb = None
                 previous = options
             if options.paused:
+                self.session.clear_settlement_observation()
                 self.stop_event.wait(0.5)
                 continue
 
             started = time.monotonic()
             rect = capture.locate()
+            if rect != previous_rect:
+                self.session.clear_settlement_observation()
+                previous_rect = rect
             if not rect:
                 if window_found is not False:
                     logger.info("未找到游戏窗口，等待《绝区零》窗口模式启动…")
@@ -213,8 +218,9 @@ class ScanWorker:
                     update.head,
                 )
                 self.events.put(update)
-                period = _scan_period(last_stage, update.timer, self.session.settle_saved, preset)
+                period = _scan_period(last_stage, update.timer, preset)
             except Exception as error:
+                self.session.clear_settlement_observation()
                 logger.exception("Could not process a captured frame")
                 self.events.put(ScanUpdate("识别出错", str(error), "#ff6666"))
             self.stop_event.wait(max(preset["min_pause"], period - (time.monotonic() - started)))

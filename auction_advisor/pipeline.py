@@ -31,6 +31,7 @@ class FramePipeline:
         session = self.session
         engine = self.engine
         if stage in (conversion.STAGE, confirmation.STAGE):
+            session.clear_settlement_observation()
             return self._process_dialog(
                 img, state, stage, rect, started, backend, options,
                 captured_at, captured_in_foreground,
@@ -68,9 +69,10 @@ class FramePipeline:
             est_timer=est_timer,
         )
         if stage == "settle":
-            session.update(img, state, {})
+            session.update(img, state, {}, captured_at=captured_at or None)
             context.update(
                 settle_saved=session.settle_saved,
+                settle_reveal_stable=session.settle_reveal_stable,
                 last_my_pnl=session.last_flushed_pnl,
                 last_pred_ev=session.last_flushed_ev,
             )
@@ -167,6 +169,7 @@ class FramePipeline:
             match_id=session.match_id,
             active=bool(session.active),
             settle_saved=bool(session.settle_saved),
+            settle_reveal_stable=context.get("settle_reveal_stable", False),
             frame_ms=elapsed_ms,
             backend=backend,
             logged=logged,

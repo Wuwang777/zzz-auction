@@ -2150,6 +2150,8 @@ class ValuationEngine:
             s = state['settle'] or {}
             bv = s.get('box_value')
             bv_txt = f'真值 {bv / 10000:.1f}万' if bv else '结算数据'
+            if not ui_ctx.get('settle_reveal_stable'):
+                return dict(headline='⏳ 等待盲盒揭晓完成', detail='结算估值连续 3 秒未变化后再继续', color='#66d9ef', ev=None)
             last_pnl = ui_ctx.get('last_my_pnl')
             last_ev_v = ui_ctx.get('last_pred_ev')
             err_detail = '点击「下一步」返回大厅继续匹配'
@@ -2161,7 +2163,7 @@ class ValuationEngine:
                 pnl_tag = f'本局 {last_pnl / 10000:+.1f}万 | ' if last_pnl is not None else '本局已记录 | '
                 h_col = '#55ff88' if last_pnl is None or last_pnl >= 0 else '#ffaa44'
                 return dict(headline=f'🏁 {pnl_tag}{bv_txt} → 请点下方「下一步」', detail=err_detail, color=h_col, ev=None)
-            return dict(headline=f'⏳ 正在开箱统计并保存（{bv_txt}）…', detail=err_detail, color='#66d9ef', ev=None)
+            return dict(headline=f'⏳ 正在开箱统计并保存（{bv_txt}）…', detail='正在识别结算棋盘并保存本局', color='#66d9ef', ev=None)
         ev = self.evaluate_board(state, text_clues, agent_mode=agent_mode, max_round=max_round, tier=tier, risk_mode=risk_mode)
         if not ev:
             return dict(headline='解析棋盘中…', detail='', color='#aaaaaa', ev=None)
