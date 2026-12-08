@@ -16,6 +16,9 @@ COLUMNS = tuple(round(886 + 51.5 * c) for c in range(COLS + 1))
 ROWS_Y = tuple(round(290 + 51.5 * r) for r in range(ROWS + 1))
 ART_SCALES = tuple(np.arange(0.60, 1.12, 0.05))
 MIN_ART_SCORE = 0.72
+AMBIGUOUS_SCORE_GAP = 0.06
+MAX_DISAMBIGUATE_CANDIDATES = 4
+MAX_AMBIGUOUS_ITEMS = 8
 
 
 def _normalize(image):
@@ -69,6 +72,7 @@ class _Item:
     score: float | None = None
     margin: float | None = None
     tentative: dict | None = None
+    candidates: tuple = ()
 
     @property
     def value(self):
@@ -103,12 +107,20 @@ class SettlementBoardReader:
             art = image.crop((cx - half, cy - half, cx + half, cy + half))
             features.append(art_feature(np.asarray(art.resize((ART_SZ, ART_SZ)))))
         scores = (np.stack(features) @ templates.T).max(axis=0)
-        best = int(scores.argmax())
+        order = np.argsort(scores)[::-1]
+        best = int(order[0])
         item.score = float(scores[best])
         if len(scores) > 1:
-            item.margin = item.score - float(np.partition(scores, -2)[-2])
+            item.margin = item.score - float(scores[int(order[1])])
         if item.score >= MIN_ART_SCORE:
             item.catalog = cards[best]
+            floor = max(MIN_ART_SCORE, item.score - AMBIGUOUS_SCORE_GAP)
+            cands = []
+            for idx in order[:MAX_DISAMBIGUATE_CANDIDATES]:
+                sc = float(scores[int(idx)])
+                if sc >= floor:
+                    cands.append((cards[int(idx)], sc))
+            item.candidates = tuple(cands)
         elif item.score >= 0.62 and item.margin is not None and item.margin >= 0.06:
             item.tentative = cards[best]
         return item
@@ -173,22 +185,106 @@ class SettlementBoardReader:
         items = [recognize(cells) for cells in _components(gray, occupied)]
         board = _board_record(items, box_value)
         if board["status"] != "complete":
+            disambiguated = _disambiguate_by_box_value(items, box_value)
+            if disambiguated is not None:
+                candidate = _board_record(disambiguated, box_value)
+                if candidate["status"] == "complete":
+                    return candidate
             # Promote a single weaker template only when every price reconciles.
             uncertain = [item for item in items if not item.catalog]
             if len(uncertain) == 1 and uncertain[0].tentative:
                 tentative = uncertain[0]
-                candidate = _board_record(
-                    [replace(item, catalog=item.tentative) if item is tentative else item for item in items],
-                    box_value,
-                )
+                promoted = [replace(item, catalog=item.tentative) if item is tentative else item for item in items]
+                candidate = _board_record(promoted, box_value)
                 if candidate["status"] == "complete":
                     return candidate
+                disambiguated = _disambiguate_by_box_value(promoted, box_value)
+                if disambiguated is not None:
+                    candidate = _board_record(disambiguated, box_value)
+                    if candidate["status"] == "complete":
+                        return candidate
             repaired = self._match_layout(occupied, recognize)
             if repaired:
                 candidate = _board_record(repaired, box_value)
+                if candidate["status"] != "complete":
+                    disambiguated = _disambiguate_by_box_value(list(repaired), box_value)
+                    if disambiguated is not None:
+                        dis_candidate = _board_record(disambiguated, box_value)
+                        if dis_candidate["status"] == "complete":
+                            return dis_candidate
                 if candidate["status"] == "complete" or candidate["matched_cells"] > board["matched_cells"]:
                     return candidate
         return board
+
+
+def _disambiguate_by_box_value(items, box_value):
+    """利用已知结算总价对低分差（撞脸）物品的 top-K 高分候选做精确纠偏。"""
+    if not items or box_value is None or any(not item.catalog for item in items):
+        return None
+    base_sum = sum(item.value for item in items)
+    target_diff = box_value - base_sum
+    if target_diff == 0:
+        return None
+
+    ambiguous = [
+        (idx, item)
+        for idx, item in enumerate(items)
+        if len(item.candidates) > 1
+    ]
+    if not ambiguous:
+        return None
+    ambiguous.sort(key=lambda pair: pair[1].margin if pair[1].margin is not None else 1.0)
+    ambiguous = ambiguous[:MAX_AMBIGUOUS_ITEMS]
+
+    # 每个歧义项的候选偏移：(delta_value, score_loss, changed, card, score)
+    options = []
+    for idx, item in ambiguous:
+        top_val = item.value
+        top_score = item.score or 0.0
+        opts = []
+        for rank, (card, sc) in enumerate(item.candidates):
+            opts.append((card["value"] - top_val, top_score - sc, 0 if rank == 0 else 1, card, sc))
+        options.append((idx, opts))
+
+    # 预先计算后缀最小/最大可行差值用于剪枝
+    n = len(options)
+    min_rem = [0] * (n + 1)
+    max_rem = [0] * (n + 1)
+    for i in range(n - 1, -1, -1):
+        deltas = [o[0] for o in options[i][1]]
+        min_rem[i] = min_rem[i + 1] + min(deltas)
+        max_rem[i] = max_rem[i + 1] + max(deltas)
+
+    best_key = None
+    best_picks = None
+
+    def dfs(pos, cur_diff, cur_loss, cur_changed, picks):
+        nonlocal best_key, best_picks
+        if cur_diff + min_rem[pos] > target_diff or cur_diff + max_rem[pos] < target_diff:
+            return
+        if pos == n:
+            if cur_diff == target_diff:
+                key = (cur_changed, round(cur_loss, 6))
+                if best_key is None or key < best_key:
+                    best_key = key
+                    best_picks = dict(picks)
+            return
+        idx, opts = options[pos]
+        for dv, loss, changed, card, sc in opts:
+            if best_key is not None and (cur_changed + changed, round(cur_loss + loss, 6)) >= best_key:
+                continue
+            picks[idx] = (card, sc)
+            dfs(pos + 1, cur_diff + dv, cur_loss + loss, cur_changed + changed, picks)
+        picks.pop(idx, None)
+
+    dfs(0, 0, 0.0, 0, {})
+    if not best_picks:
+        return None
+    updated = list(items)
+    for idx, (card, sc) in best_picks.items():
+        if card is not updated[idx].catalog:
+            updated[idx] = replace(updated[idx], catalog=card, score=sc)
+    return updated
 
 
 def _board_record(items, box_value):

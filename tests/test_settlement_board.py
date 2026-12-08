@@ -71,3 +71,25 @@ class SettlementBoardTests(unittest.TestCase):
             self.assertEqual(list(store.root.rglob("*.png")), [])
             self.assertEqual(len(list(store.iter_matches())), 1)
             self.assertEqual(len(list(store.iter_history())), 1)
+
+    def test_disambiguates_lookalike_item_using_box_value(self):
+        from auction_advisor.settlement_board import _Item, _board_record, _disambiguate_by_box_value
+
+        card_wrong = {"idx": 97, "rarity": "S", "type": "音像文件", "value": 340000}
+        card_right = {"idx": 84, "rarity": "S", "type": "音像文件", "value": 460000}
+        card_fixed = {"idx": 1, "rarity": "A", "type": "工业物资", "value": 100000}
+        items = [
+            _Item(frozenset({(0, 0)}), 0, 0, 1, 1, catalog=card_fixed, score=0.98, margin=0.35, candidates=((card_fixed, 0.98),)),
+            _Item(
+                frozenset({(0, 11)}), 0, 11, 1, 1,
+                catalog=card_wrong, score=0.9257, margin=0.003,
+                candidates=((card_wrong, 0.9257), (card_right, 0.9227)),
+            ),
+        ]
+        # top-1 sum is 440,000, real box_value is 560,000 -> picks card_right
+        fixed = _disambiguate_by_box_value(items, 560000)
+        self.assertIsNotNone(fixed)
+        board = _board_record(fixed, 560000)
+        self.assertEqual(board["status"], "complete")
+        self.assertEqual(board["items"][1]["exact_idx"], 84)
+        self.assertEqual(board["items"][1]["exact_value"], 460000)
