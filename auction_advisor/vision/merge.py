@@ -357,6 +357,11 @@ class MatchSession:
         _, first_seen, last_seen = self._reveal_observation
         return last_seen - first_seen >= build_config.SETTLEMENT_STABLE_SECONDS
 
+    @property
+    def settle_can_continue(self):
+        # A settlement already on screen at startup can have no tracked match to save.
+        return self.settle_reveal_stable and (self.settle_saved or not self.active)
+
     def _observe_settlement_value(self, box_value, observed_at):
         first_seen = observed_at
         if self._reveal_observation is not None:
@@ -439,7 +444,7 @@ class MatchSession:
                     return
                 return
             return
-        if stage != "settle" or not self.active:
+        if stage != "settle":
             return
         settle = state.get("settle") or {}
         box_value = settle.get("box_value")
@@ -448,7 +453,7 @@ class MatchSession:
             self.clear_settlement_observation()
             return
         self._observe_settlement_value(box_value, time.monotonic() if captured_at is None else captured_at)
-        if self.settle_saved or self._settle_queued:
+        if not self.active or self.settle_saved or self._settle_queued:
             return
         self.last_settle_info = settle
         self.last_settle_img = img

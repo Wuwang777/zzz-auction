@@ -2152,6 +2152,8 @@ class ValuationEngine:
             bv_txt = f'真值 {bv / 10000:.1f}万' if bv else '结算数据'
             if not ui_ctx.get('settle_reveal_stable'):
                 return dict(headline='⏳ 等待盲盒揭晓完成', detail='结算估值连续 3 秒未变化后再继续', color='#66d9ef', ev=None)
+            if ui_ctx.get('settle_can_continue') and not ui_ctx.get('settle_saved'):
+                return dict(headline=f'🏁 盲盒揭晓完成 | {bv_txt}', detail='点击「下一步」返回大厅', color='#55ff88', ev=None)
             last_pnl = ui_ctx.get('last_my_pnl')
             last_ev_v = ui_ctx.get('last_pred_ev')
             err_detail = '点击「下一步」返回大厅继续匹配'

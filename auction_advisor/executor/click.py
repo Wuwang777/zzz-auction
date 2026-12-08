@@ -288,7 +288,7 @@ class Takeover:
         if not hint:
             return "等待可执行的建议"
         settle_next = hint.key == "settle_next"
-        if settle_next and (update.stage != "settle" or not update.settle_saved or not update.settle_reveal_stable):
+        if settle_next and (update.stage != "settle" or not update.settle_can_continue):
             return "等待结算估值连续 3 秒不变"
         conversion = hint.key.startswith("conversion_")
         if not update.captured_in_foreground or not is_game_foreground(rect):

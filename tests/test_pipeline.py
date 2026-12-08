@@ -158,10 +158,32 @@ class PipelineEquivalenceTests(unittest.TestCase):
             for at in (10.0, 11.0, 12.0, 12.99):
                 update = frame(at)
                 self.assertFalse(update.action_hints)
-                self.assertFalse(update.settle_reveal_stable)
+                self.assertFalse(update.settle_can_continue)
             ready = frame(13.0)
-            self.assertTrue(ready.settle_reveal_stable)
+            self.assertTrue(ready.settle_can_continue)
             self.assertEqual([hint.key for hint in ready.action_hints], ["settle_next"])
+
+    def test_starting_on_settlement_can_continue_without_creating_a_match(self):
+        with TemporaryDirectory() as path:
+            store = MatchStore(Path(path))
+            session = MatchSession(store, lambda _: self.fail("saved a duplicate match"), None)
+            pipeline = FramePipeline(session, self._engine("1207"))
+            state = {"stage": "settle", "settle": {"box_value": 4_872_300, "winner_cost": 6_733_000}}
+            rect = {"hwnd": 1, "left": 0, "top": 0, "width": 1920, "height": 1080}
+
+            def frame(at):
+                return pipeline.process(None, dict(state), "settle", rect, at, "cpu", ScanSettings(), captured_at=at)
+
+            for at in (10.0, 11.0, 12.0, 12.99):
+                self.assertFalse(frame(at).action_hints)
+            ready = frame(13.0)
+            self.assertEqual([hint.key for hint in ready.action_hints], ["settle_next"])
+            self.assertFalse(ready.settle_saved)
+            self.assertFalse(ready.active)
+            self.assertEqual(list(store.iter_matches()), [])
+
+            state["settle"]["box_value"] += 50
+            self.assertFalse(frame(13.3).action_hints)
 
 if __name__ == "__main__":
     unittest.main()

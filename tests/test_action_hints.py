@@ -95,10 +95,8 @@ class OverlayTests(TestCase):
         self.assertEqual(h, ())
 
         advice = {"headline": "🏁 本局 +2.2万 | 真值 322.9万 → 请点下方「下一步」"}
-        for saved, stable in ((False, False), (True, False), (False, True)):
-            ctx = {"settle_saved": saved, "settle_reveal_stable": stable}
-            self.assertEqual(resolve_action_hints("settle", {}, advice, ctx), ())
-        h = resolve_action_hints("settle", {}, advice, {"settle_saved": True, "settle_reveal_stable": True})
+        self.assertEqual(resolve_action_hints("settle", {}, advice, {"settle_saved": True, "settle_can_continue": False}), ())
+        h = resolve_action_hints("settle", {}, advice, {"settle_can_continue": True})
         self.assertEqual([x.key for x in h], ["settle_next"])
 
     def test_final_bid_only_recommends_bidding_at_or_below_5_seconds(self):

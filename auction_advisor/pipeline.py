@@ -73,6 +73,7 @@ class FramePipeline:
             context.update(
                 settle_saved=session.settle_saved,
                 settle_reveal_stable=session.settle_reveal_stable,
+                settle_can_continue=session.settle_can_continue,
                 last_my_pnl=session.last_flushed_pnl,
                 last_pred_ev=session.last_flushed_ev,
             )
@@ -169,7 +170,7 @@ class FramePipeline:
             match_id=session.match_id,
             active=bool(session.active),
             settle_saved=bool(session.settle_saved),
-            settle_reveal_stable=context.get("settle_reveal_stable", False),
+            settle_can_continue=context.get("settle_can_continue", False),
             frame_ms=elapsed_ms,
             backend=backend,
             logged=logged,

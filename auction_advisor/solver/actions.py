@@ -120,7 +120,7 @@ def derive_actions(
         return ()
 
     if stage == "settle":
-        if ui_ctx.get("settle_saved") and ui_ctx.get("settle_reveal_stable"):
+        if ui_ctx.get("settle_can_continue"):
             return (_action("settle_next", "点击下一步", "#00FF9C"),)
         return ()
 

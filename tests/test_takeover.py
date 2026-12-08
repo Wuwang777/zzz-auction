@@ -108,8 +108,8 @@ class TakeoverTests(unittest.TestCase):
     def test_settlement_requires_stability_and_rechecks_even_a_fresh_suggestion(self):
         takeover = Takeover()
         hints = resolve_action_hints("settle", {}, {"headline": "下一步"},
-                                     {"settle_saved": True, "settle_reveal_stable": True})
-        frame = ScanUpdate("下一步", "", "", stage="settle", settle_saved=True, game_rect={"hwnd": 1},
+                                     {"settle_can_continue": True})
+        frame = ScanUpdate("下一步", "", "", stage="settle", game_rect={"hwnd": 1},
                            action_hints=hints, captured_in_foreground=True, captured_at=10.1,
                            action_patches=(b"value",))
         with patch("auction_advisor.executor.click.monotonic", return_value=10.0) as clock, patch(
@@ -119,7 +119,7 @@ class TakeoverTests(unittest.TestCase):
             clock.return_value = 10.2
             takeover.process(frame)
             recheck.assert_not_called()
-            ready = replace(frame, settle_reveal_stable=True)
+            ready = replace(frame, settle_can_continue=True)
             takeover.process(ready)
             recheck.assert_called_once()
             click.assert_not_called()
@@ -131,7 +131,7 @@ class TakeoverTests(unittest.TestCase):
     def test_settlement_recheck_rejects_a_change_in_the_value_pixels(self):
         rect = {"hwnd": 1, "left": 0, "top": 0, "width": 1280, "height": 720}
         hint, = resolve_action_hints("settle", {}, {"headline": "下一步"},
-                                     {"settle_saved": True, "settle_reveal_stable": True})
+                                     {"settle_can_continue": True})
         original = Image.new("RGB", (1280, 720))
         expected = capture_action_patches(original, rect, hint)
         current = original.copy()
