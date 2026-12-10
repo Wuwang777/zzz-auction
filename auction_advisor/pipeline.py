@@ -68,6 +68,7 @@ class FramePipeline:
             unsupported_agent_latched=session.unsupported_agent_latched,
             est_timer=est_timer,
             final_bid_captured_at=captured_at,
+            final_bid_seconds=options.final_bid_seconds,
         )
         if stage == "settle":
             session.update(img, state, {}, captured_at=captured_at or None)
@@ -136,7 +137,10 @@ class FramePipeline:
 
         # ---- 执行（只认 Action，不解析文案） ----
         hints = hints_from_actions(decision.actions)
-        session.record_valuation(state, advice, hints, options.risk_mode, est_timer)
+        session.record_valuation(
+            state, advice, hints, options.risk_mode, est_timer,
+            final_bid_seconds=options.final_bid_seconds,
+        )
         primary_hint = next((hint for hint in hints if not hint.secondary), None)
         action_patches = (
             capture_action_patches(img, rect, primary_hint)
@@ -183,6 +187,7 @@ class FramePipeline:
             action_patches=action_patches,
             agent_mode=agent,
             age_ms=int((time.monotonic() - captured_at) * 1000) if captured_at else 0,
+            final_bid_seconds=options.final_bid_seconds if stage == "final_bid" else None,
         )
 
     # ------------------------------------------------------------------

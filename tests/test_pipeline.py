@@ -60,7 +60,7 @@ class StubSession:
     def update(self, img, state, advice):
         return None
 
-    def record_valuation(self, state, advice, hints, risk_mode, timer):
+    def record_valuation(self, state, advice, hints, risk_mode, timer, *, final_bid_seconds):
         self.recorded = (state, advice, hints, risk_mode, timer)
 
 
@@ -140,6 +140,26 @@ class PipelineEquivalenceTests(unittest.TestCase):
                     [h.key for h in resolve_action_hints("final_bid", before, advice, {})],
                 )
                 self.assertIsNotNone(session.recorded)
+
+    def test_final_bid_hint_follows_configured_window(self):
+        pipeline = FramePipeline(StubSession(), self._engine("1207"))
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        rect = {"hwnd": 1, "left": 0, "top": 0, "width": 1280, "height": 720}
+
+        for seconds in (1, 3, 5):
+            with self.subTest(seconds=seconds):
+                options = ScanSettings(final_bid_seconds=seconds)
+                waiting = pipeline.process(
+                    image, dict(self._state(), timer=seconds + 1), "final_bid", rect, 0.0, "cpu", options,
+                )
+                self.assertIn(f"≤{seconds}s再出价", waiting.head)
+                self.assertEqual(waiting.action_hints, ())
+                ready = pipeline.process(
+                    image, dict(self._state(), timer=seconds), "final_bid", rect, 0.0, "cpu", options,
+                )
+                self.assertEqual(ready.final_bid_seconds, seconds)
+                self.assertIn(f"最后{seconds}s", ready.head)
+                self.assertEqual([hint.key for hint in ready.action_hints], ["final_min_bid"])
 
     def test_settlement_hint_uses_capture_timestamps(self):
         with TemporaryDirectory() as path:

@@ -13,7 +13,7 @@ from functools import lru_cache
 from time import monotonic
 
 from . import settings as build_config, tier_rules
-from .settings import FINAL_BID_SNIPE_SECONDS  # 与视觉侧共用同一阈值
+from .settings import FINAL_BID_SNIPE_SECONDS
 from .agents import AGENT_NAMES, DEFAULT_AGENT, ELLEN_COLLECTION_CAT, NANGONG_PRECIOUS_CATS
 from .exact_calc_engine import (
     evaluate_exact_calc,
@@ -2270,8 +2270,10 @@ class ValuationEngine:
                 if eff_timer == 0:
                     return dict(headline=f'🔒 出价时间已结束 | 上限 {cap_w:.1f}万'.replace('.0万', '万'),
                                 detail=summary, color='#aaaaaa', ev=ev)
-                if eff_timer is None or eff_timer > FINAL_BID_SNIPE_SECONDS:
-                    t_hint = f'剩{eff_timer}s，≤{FINAL_BID_SNIPE_SECONDS}s再出价' if eff_timer is not None else f'等待倒计时≤{FINAL_BID_SNIPE_SECONDS}s再出价'
+                final_bid_seconds = ui_ctx.get('final_bid_seconds', FINAL_BID_SNIPE_SECONDS)
+                if eff_timer is None or eff_timer > final_bid_seconds:
+                    countdown = f'剩{eff_timer}s，' if eff_timer is not None else '等待倒计时'
+                    t_hint = f'{countdown}≤{final_bid_seconds}s再出价'
                     return dict(
                         headline=f'⏳ 暂不出价({t_hint}) | 计划跟到 {next_bid / 10000:.1f}万 (上限 {cap_w:.1f}万)'.replace('.0万', '万'),
                         detail=summary,

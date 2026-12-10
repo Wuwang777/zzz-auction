@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .agents import DEFAULT_AGENT
+from .settings import FINAL_BID_SNIPE_SECONDS
 
 
 @dataclass(frozen=True)
@@ -16,6 +17,7 @@ class ScanSettings:
     paused: bool = False
     keep_z: bool = False
     keep_s: bool = False
+    final_bid_seconds: int = FINAL_BID_SNIPE_SECONDS
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,7 @@ class ScanUpdate:
     age_ms: int = 0
     perf: dict | None = None
     settle_can_continue: bool = False
+    final_bid_seconds: int | None = None
 
 
 @dataclass(frozen=True)

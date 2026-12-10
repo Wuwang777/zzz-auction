@@ -532,7 +532,7 @@ class MatchSession:
             -abs(board["value_difference"] or 0),
         )
 
-    def record_valuation(self, state, advice, hints, risk_mode, timer):
+    def record_valuation(self, state, advice, hints, risk_mode, timer, *, final_bid_seconds=FINAL_BID_SNIPE_SECONDS):
         stage = state["stage"]
         if (
             not self.active
@@ -554,7 +554,7 @@ class MatchSession:
             "text_clues": list(self.text_clues), "risk_mode": risk_mode,
             "agent_mode": self.agent_mode, "agent_skill": state.get("agent_skill"),
             "hint_keys": [hint.key for hint in hints if not hint.secondary],
-            "final_bid_window": stage == "final_bid" and timer is not None and 0 < timer <= FINAL_BID_SNIPE_SECONDS,
+            "final_bid_window": stage == "final_bid" and timer is not None and 0 < timer <= final_bid_seconds,
         }
         if stage == "final_bid":
             current_bid = max(snapshot["bids"], default=0)

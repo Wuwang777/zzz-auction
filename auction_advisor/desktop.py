@@ -114,6 +114,7 @@ class Desktop:
                 risk_mode=risk if risk in RISK_PRESETS else options.risk_mode,
                 keep_z=self.prefs.get("keep_z") is True,
                 keep_s=self.prefs.get("keep_s") is True,
+                final_bid_seconds=self.takeover.final_bid_seconds,
             ))
 
     @property
@@ -226,6 +227,8 @@ class Desktop:
     def set_takeover_final_bid_seconds(self, seconds):
         with self.settings_lock:
             seconds = self.takeover.set_final_bid_seconds(seconds)
+            if self.worker:
+                self.worker.configure(replace(self.worker.options, final_bid_seconds=seconds))
             self.store.save_prefs(takeover_final_bid_seconds=seconds)
             return seconds
 
@@ -437,6 +440,9 @@ class Desktop:
                     payload = update_payload(event)
                     options = self.worker.options
                     current = event.retention is None or event.retention == (options.keep_z, options.keep_s)
+                    current = current and (
+                        event.final_bid_seconds is None or event.final_bid_seconds == options.final_bid_seconds
+                    )
                     if current and not options.paused and not self.closing.is_set():
                         payload["takeover_detail"] = self.takeover.process(event)
                     self.overlay.update(event.game_rect, event.action_hints if current else ())
