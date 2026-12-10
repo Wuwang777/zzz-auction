@@ -64,35 +64,29 @@
 ### 环境要求
 
 - **操作系统**：Windows 10 / 11（x64）
-- **运行环境**：Python 3.12（推荐使用 `uv` 管理虚拟环境）
+- **运行环境**：Python 3.12、[uv 安装指南](https://docs.astral.sh/uv/getting-started/installation/)
 - **界面依赖**：Microsoft Edge WebView2 Runtime（Windows 10/11 通常已预装）
 
 ### 安装与启动
 
-在项目根目录打开 PowerShell，依次执行：
+在项目根目录打开 PowerShell。首次执行 `uv run` 会自动创建虚拟环境，并安装 `pyproject.toml` 中声明的依赖。
 
 ```powershell
-# 1. 创建 Python 3.12 虚拟环境
-uv venv --python 3.12 .venv
+# 可选：运行启动自测，验证资源、模型与估值链路
+uv run main.py --self-test "$env:TEMP\zzz-auction-selftest.json"
 
-# 2. 安装项目依赖
-uv pip install --python .venv/Scripts/python.exe -r requirements.txt
-
-# 3. 运行启动自测（验证资源、模型与估值链路）
-.\.venv\Scripts\python.exe main.py --self-test "$env:TEMP\zzz-auction-selftest.json"
-
-# 4. 启动桌面应用
-.\.venv\Scripts\python.exe main.py
+# 启动桌面应用
+uv run main.py
 ```
 
 ### 常用命令行参数
 
-| 命令                                       | 说明                         |
-| ---------------------------------------- | -------------------------- |
-| `python main.py`                         | 启动桌面端主界面与实时画面识别            |
-| `python main.py --self-test <json_path>` | 执行离线自检并输出版本、资源计数与样例决策到指定文件 |
-| `python main.py --replay`                | 在桌面窗口回放最近一局记录（跳过抓屏与 OCR）   |
-| `python main.py --probe`                 | 在终端打印初始化状态与本地历史记录摘要        |
+| 命令                                    | 说明 |
+| --------------------------------------- | ---- |
+| `uv run main.py`                        | 启动桌面端主界面与实时画面识别 |
+| `uv run main.py --self-test <json_path>` | 执行离线自检并输出版本、资源计数与样例决策到指定文件 |
+| `uv run main.py --replay`               | 在桌面窗口回放最近一局记录（跳过抓屏与 OCR） |
+| `uv run main.py --probe`                | 在终端打印初始化状态与本地历史记录摘要 |
 
 ---
 
