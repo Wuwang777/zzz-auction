@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/preview/logo.png" alt="ZZZ Auction 项目图标" width="120" />
+<img src="assets/preview/logo-auction.png" alt="ZZZ Auction 项目图标" width="120" />
 
 # ZZZ Auction
 
