@@ -10,6 +10,7 @@
 import math
 from collections import defaultdict
 from functools import lru_cache
+from time import monotonic
 
 from . import settings as build_config, tier_rules
 from .settings import FINAL_BID_SNIPE_SECONDS  # 与视觉侧共用同一阈值
@@ -2263,6 +2264,12 @@ class ValuationEngine:
                 eff_timer = state.get('timer')
                 if eff_timer is None:
                     eff_timer = ui_ctx.get('est_timer')
+                captured_at = ui_ctx.get('final_bid_captured_at')
+                if eff_timer is not None and captured_at:
+                    eff_timer = max(0, math.ceil(eff_timer - max(0.0, monotonic() - captured_at)))
+                if eff_timer == 0:
+                    return dict(headline=f'🔒 出价时间已结束 | 上限 {cap_w:.1f}万'.replace('.0万', '万'),
+                                detail=summary, color='#aaaaaa', ev=ev)
                 if eff_timer is None or eff_timer > FINAL_BID_SNIPE_SECONDS:
                     t_hint = f'剩{eff_timer}s，≤{FINAL_BID_SNIPE_SECONDS}s再出价' if eff_timer is not None else f'等待倒计时≤{FINAL_BID_SNIPE_SECONDS}s再出价'
                     return dict(
@@ -2273,7 +2280,8 @@ class ValuationEngine:
                     )
                 prefix = f'⚠️ 早开盘(仅明{ev["known_pct"]}%) 最后{eff_timer}s 可跟到' if low_info else f'⚡ 最后{eff_timer}s！可跟到'
                 return dict(headline=f'{prefix} {next_bid / 10000:.1f}万 (上限 {cap_w:.1f}万)'.replace('.0万', '万'),
-                            detail=summary, color='#ffd966' if low_info else '#55ff88', ev=ev)
+                            detail=summary, color='#ffd966' if low_info else '#55ff88', ev=ev,
+                            final_bid_seconds_left=eff_timer)
             if low_info:
                 return dict(headline=f'🛑 放弃！早开盘(仅明{ev['known_pct']}%) 下口 {next_bid / 10000:.1f}万 > 上限 {cap_w:.1f}万（等分25%）'.replace('.0万', '万'), detail=summary, color='#ff8844', ev=ev)
             return dict(headline=f'🛑 放弃！下口 {next_bid / 10000:.1f}万 > 上限 {cap_w:.1f}万（等分25%）'.replace('.0万', '万'), detail=summary, color='#ff6666', ev=ev)

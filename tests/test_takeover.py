@@ -63,6 +63,27 @@ class TakeoverTests(unittest.TestCase):
             takeover.process(replace(frame, timer=2, action_bid=500000))
             self.assertEqual(click.call_count, 2)
 
+    def test_final_bid_window_uses_remaining_time_after_ocr(self):
+        takeover = Takeover(final_bid_seconds=3)
+        advice = {"headline": "⚡ 最后4s！可跟到 50万"}
+        frame = ScanUpdate(
+            advice["headline"], "", "", stage="final_bid", timer=4,
+            game_rect={"hwnd": 1}, action_hints=resolve_action_hints("final_bid", {"timer": 4}, advice),
+            captured_at=11.0, captured_in_foreground=True,
+        )
+        with patch("auction_advisor.executor.click._click", return_value=True) as click, patch(
+            "auction_advisor.executor.click.monotonic", return_value=10.0,
+        ) as clock:
+            takeover.enable(True)
+            clock.return_value = 11.5
+            self.assertIn("等待剩余 3 秒", takeover.process(frame))
+            click.assert_not_called()
+            clock.return_value = 12.1
+            takeover.process(frame)
+            click.assert_called_once_with(frame.game_rect, frame.action_hints[0], deadline=15.0)
+            self.assertEqual(takeover.set_final_bid_seconds(1), 1)
+            self.assertEqual(takeover.set_final_bid_seconds(0), 1)
+
     def test_slow_ocr_can_act_after_the_target_is_revalidated(self):
         takeover = Takeover()
         advice = {"headline": "🛒 建议买第 1 条 (3,000)"}

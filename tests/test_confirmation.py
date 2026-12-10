@@ -90,7 +90,7 @@ class ConfirmationTests(unittest.TestCase):
         image, ocr = sample(CASES[0])
         dialog = self.scan(image, ocr)
         bid = replace(
-            dialog, stage="final_bid", timer=10, action_bid=100,
+            dialog, stage="final_bid", timer=5, action_bid=100,
             action_hints=(ActionHint("final_min_bid", (.6, .9, .7, .95), "最低出价"),),
         )
         with patch("auction_advisor.executor.click.is_game_foreground", return_value=True), patch(

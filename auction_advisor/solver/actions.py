@@ -21,7 +21,8 @@ def _action(kind: str, label: str, color: str = "#00FF9C", secondary: bool = Fal
 
 
 def derive_actions(
-    stage: str, state: dict, headline: str, ui_ctx: dict | None = None
+    stage: str, state: dict, headline: str, ui_ctx: dict | None = None,
+    *, final_bid_seconds_left: int | None = None,
 ) -> tuple[Action, ...]:
     """根据当前阶段与建议文案，产出应在画面上高亮的动作序列。"""
     ui_ctx = ui_ctx or {}
@@ -110,7 +111,7 @@ def derive_actions(
             target_txt = m_follow.group(1)
             warn = "早开盘" in headline
             color = "#FFD040" if warn else "#00FF9C"
-            t_val = state.get("timer")
+            t_val = final_bid_seconds_left if final_bid_seconds_left is not None else state.get("timer")
             if t_val is None:
                 t_val = ui_ctx.get("est_timer")
             prefix = f"最后{t_val}s " if t_val is not None else ""
@@ -135,4 +136,7 @@ def derive_actions_from_advice(
     precomputed = advice.get("actions")
     if precomputed is not None:
         return tuple(precomputed)
-    return derive_actions(stage, state, advice.get("headline") or "", ui_ctx)
+    return derive_actions(
+        stage, state, advice.get("headline") or "", ui_ctx,
+        final_bid_seconds_left=advice.get("final_bid_seconds_left"),
+    )

@@ -1,5 +1,6 @@
 from pathlib import Path
 from unittest import TestCase
+from unittest.mock import patch
 
 from auction_advisor.action_hints import (
     resolve_action_hints,
@@ -125,6 +126,14 @@ class OverlayTests(TestCase):
             self.assertNotIn("暂不出价", adv["headline"])
             hints = resolve_action_hints("final_bid", st, adv)
             self.assertEqual([x.key for x in hints], ["final_min_bid"])
+
+        # The screenshot still says 6s, but OCR took long enough to enter the 5s window.
+        st = dict(base_state, timer=6)
+        with patch("auction_advisor.valuation.monotonic", return_value=101.2):
+            adv = eng.advise(st, [], ui_ctx={"final_bid_captured_at": 100.0})
+        hints = resolve_action_hints("final_bid", st, adv)
+        self.assertEqual([hint.key for hint in hints], ["final_min_bid"])
+        self.assertIn("最后5s", hints[0].label)
 
     def test_lobby_tier_recommendation_follows_strategy(self):
         from auction_advisor.catalog import load_catalog

@@ -16,6 +16,7 @@ from PIL import Image
 from .. import confirmation
 from ..contracts import screen_hint_rect
 from ..conversion import action_matches
+from ..settings import FINAL_BID_SNIPE_SECONDS
 from ..windows import WindowsCapture, client_rect, is_game_foreground
 
 
@@ -216,7 +217,7 @@ def _same_settlement_value(rect, expected):
     return image is not None and _settlement_value_patch(image) == expected
 
 
-def _click(rect, hint, *, verify=None):
+def _click(rect, hint, *, verify=None, deadline=None):
     hwnd = rect["hwnd"]
     bounds = client_rect(hwnd)
     if not bounds or any(rect[key] != value for key, value in bounds.items()):
@@ -235,6 +236,8 @@ def _click(rect, hint, *, verify=None):
     sleep(random.uniform(0.012, 0.032))
     if verify is not None and not verify():
         return "结算估值画面已变化，等待重新识别"
+    if deadline is not None and monotonic() >= deadline:
+        return "当前出价窗口已结束，等待新建议"
     events = (Input * 2)(Input(0, MouseInput(dwFlags=0x02)), Input(0, MouseInput(dwFlags=0x04)))
     count = user32.SendInput(2, events, ctypes.sizeof(Input))
     if count == 1:
@@ -246,8 +249,10 @@ def _click(rect, hint, *, verify=None):
 
 
 class Takeover:
-    def __init__(self):
+    def __init__(self, final_bid_seconds=FINAL_BID_SNIPE_SECONDS):
         self.lock = Lock()
+        self.final_bid_seconds = FINAL_BID_SNIPE_SECONDS
+        self.set_final_bid_seconds(final_bid_seconds)
         self.enabled = False
         self.revision = 0
         self.armed_at = 0.0
@@ -255,6 +260,12 @@ class Takeover:
         self.context = None
         self.clicked = {}
         self.confirmed_popup = None
+
+    def set_final_bid_seconds(self, seconds):
+        with self.lock:
+            if type(seconds) is int and 1 <= seconds <= FINAL_BID_SNIPE_SECONDS:
+                self.final_bid_seconds = seconds
+            return self.final_bid_seconds
 
     def enable(self, enabled):
         with self.lock:
@@ -302,8 +313,11 @@ class Takeover:
             return "已点击，等待推荐变化"
         if update.captured_at <= self.armed_at or now - self.last_click < MIN_CLICK_INTERVAL:
             return "等待下一帧识别"
-        if update.stage == "final_bid" and (update.timer is None or update.timer <= age):
-            return "当前出价窗口已结束，等待新建议"
+        deadline = None
+        if update.stage == "final_bid":
+            if update.timer is None or update.timer <= age:
+                return "当前出价窗口已结束，等待新建议"
+            deadline = update.captured_at + update.timer
         if age > MAX_RECHECK_AGE:
             return "识别耗时过长，等待新画面"
         try:
@@ -322,9 +336,13 @@ class Takeover:
             age = now - update.captured_at
             if not self.enabled or update.captured_at <= self.armed_at:
                 return None
-            if age > MAX_RECHECK_AGE or (update.stage == "final_bid" and update.timer <= age):
+            if age > MAX_RECHECK_AGE or (deadline is not None and now >= deadline):
                 return "建议已过期，等待重新识别"
-            if settle_next:
+            if deadline is not None:
+                if deadline - now > self.final_bid_seconds:
+                    return f"等待剩余 {self.final_bid_seconds} 秒再自动出价"
+                result = _click(rect, hint, deadline=deadline)
+            elif settle_next:
                 result = _click(rect, hint, verify=lambda: _same_settlement_value(rect, update.action_patches[-1]))
             else:
                 result = _click(rect, hint)

@@ -22,6 +22,7 @@ const S = {
   overlayOn: true,
   takeoverOn: false,
   takeoverRevision: -1,
+  takeoverFinalBidSeconds: 5,
   pinOn: true,
   keepZ: false,
   keepS: false,
@@ -461,9 +462,25 @@ function renderSettings() {
     { k: 'keepZ', name: '保留 Z 级藏品', desc: '中标后在物品转换时勾选所有可保留的 Z 级藏品', on: S.keepZ },
     { k: 'keepS', name: '保留 S 级藏品', desc: '中标后在物品转换时勾选所有可保留的 S 级藏品', on: S.keepS },
   ];
-  $('#toggles').innerHTML = tgs.map(t =>
-    `<button class="tg ${t.on ? 'on' : ''}" data-tg="${t.k}" role="switch" aria-checked="${t.on}" ${t.disabled ? 'disabled' : ''}>
-      <span class="tx"><b>${t.name}</b><span>${t.desc}</span></span><span class="sw"></span></button>`).join('');
+  $('#toggles').innerHTML = tgs.map(t => {
+    const toggle = `<button class="tg ${t.on ? 'on' : ''}" data-tg="${t.k}" role="switch" aria-checked="${t.on}" ${t.disabled ? 'disabled' : ''}>
+      <span class="tx"><b>${t.name}</b><span>${t.desc}</span></span><span class="sw"></span></button>`;
+    if (t.k !== 'takeover') return toggle;
+    const seconds = S.takeoverFinalBidSeconds;
+    return `<div class="takeover-settings">${toggle}
+      <div class="takeover-timing">
+        <label for="takeoverFinalBidSeconds" id="takeoverFinalBidLabel">剩余 ${seconds} 秒时竞拍</label>
+        <div class="takeover-slider" style="--bid-position:${(seconds - 1) * 25}%">
+          <input id="takeoverFinalBidSeconds" type="range" min="1" max="5" step="1"
+            value="${seconds}" aria-label="自动竞拍时机" aria-valuetext="剩余 ${seconds} 秒时竞拍">
+          <div class="takeover-slider-track" aria-hidden="true">
+            <div class="takeover-slider-stops"><i></i><i></i><i></i><i></i><i></i></div>
+            <span class="takeover-slider-thumb"></span>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
 }
 
 /* ------------------------------------------------------------ 与 Python 通信 */
@@ -501,6 +518,10 @@ function receive(ev) {
         }
         if (typeof ev.prefs.topmost === 'boolean') S.pinOn = ev.prefs.topmost;
         if (typeof ev.prefs.game_overlay === 'boolean') S.overlayOn = ev.prefs.game_overlay;
+        const seconds = ev.prefs.takeover_final_bid_seconds;
+        if (Number.isInteger(seconds) && seconds >= 1 && seconds <= 5) {
+          S.takeoverFinalBidSeconds = seconds;
+        }
         S.keepZ = ev.prefs.keep_z === true;
         S.keepS = ev.prefs.keep_s === true;
         if (ev.prefs.strategy_id) S.strategyId = ev.prefs.strategy_id;
@@ -705,7 +726,26 @@ function bind() {
   });
   $('#btnBack').addEventListener('click', () => { S.detailId = null; renderDetail(); });
 
-  $('#v-settings').addEventListener('click', e => {
+  const settingsView = $('#v-settings');
+  let saveBidTiming = Promise.resolve();
+  settingsView.addEventListener('input', e => {
+    const slider = e.target;
+    if (slider.id === 'takeoverFinalBidSeconds') {
+      const seconds = slider.valueAsNumber;
+      const label = `剩余 ${seconds} 秒时竞拍`;
+      $('#takeoverFinalBidLabel').textContent = label;
+      slider.setAttribute('aria-valuetext', label);
+      slider.parentElement.style.setProperty('--bid-position', `${(seconds - 1) * 25}%`);
+    }
+  });
+  settingsView.addEventListener('change', e => {
+    if (e.target.id === 'takeoverFinalBidSeconds') {
+      const seconds = e.target.valueAsNumber;
+      S.takeoverFinalBidSeconds = seconds;
+      saveBidTiming = saveBidTiming.then(() => call('set_takeover_final_bid_seconds', seconds));
+    }
+  });
+  settingsView.addEventListener('click', e => {
     const b = e.target.closest('[data-dev],[data-perf],[data-risk],[data-tg],[data-strategy]'); if (!b) return;
     if (b.dataset.strategy) {
       S.strategyId = b.dataset.strategy;

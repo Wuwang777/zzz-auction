@@ -48,7 +48,7 @@ class StubSession:
     def collect_text_clues(self, state):
         return list(self.text_clues)
 
-    def estimate_timer(self, state):
+    def estimate_timer(self, state, now_ts=None):
         return state.get("timer")
 
     def agent_skill(self, state, agent):
@@ -114,7 +114,6 @@ class PipelineEquivalenceTests(unittest.TestCase):
                 0.0,
                 "cpu",
                 ScanSettings(),
-                captured_at=1.0,
                 captured_in_foreground=False,
             )
             with self.subTest(strategy=strategy_id):

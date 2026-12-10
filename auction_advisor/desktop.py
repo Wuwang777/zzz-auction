@@ -102,7 +102,7 @@ class Desktop:
             and min(self.saved_geometry["width"], self.saved_geometry["height"]) > 0
         ):
             self.saved_geometry = None
-        self.takeover = Takeover()
+        self.takeover = Takeover(self.prefs.get("takeover_final_bid_seconds"))
         self.scan_thread = None
         if self.worker:
             device = self.prefs.get("ocr_device")
@@ -136,7 +136,8 @@ class Desktop:
         self.main.events.closed += self._close
         self.main.expose(
             self.connect, self.detail, self.configure, self.set_topmost,
-            self.set_overlay, self.set_takeover, self.set_theme, self.window_info,
+            self.set_overlay, self.set_takeover, self.set_takeover_final_bid_seconds,
+            self.set_theme, self.window_info,
             self.drag_window, self.resize, self.minimize, self.close,
             self.set_retention, self.set_strategy,
         )
@@ -153,6 +154,7 @@ class Desktop:
         ready = ready_payload(self.adapters, self.store, self.engine)
         ready["takeover_available"] = self.worker is not None
         ready["takeover"] = self.takeover.status()
+        ready["prefs"]["takeover_final_bid_seconds"] = self.takeover.final_bid_seconds
         if self.worker:
             options = self.worker.options
             ready["prefs"].update(
@@ -220,6 +222,12 @@ class Desktop:
 
     def set_takeover(self, enabled):
         return self._set_takeover(bool(enabled))
+
+    def set_takeover_final_bid_seconds(self, seconds):
+        with self.settings_lock:
+            seconds = self.takeover.set_final_bid_seconds(seconds)
+            self.store.save_prefs(takeover_final_bid_seconds=seconds)
+            return seconds
 
     def _set_takeover(self, enabled=None):
         with self.settings_lock:

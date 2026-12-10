@@ -56,7 +56,7 @@ class FramePipeline:
             and agent in AGENT_NAMES
         ):
             state["agent_skill"] = session.agent_skill(state, agent)
-        est_timer = session.estimate_timer(state)
+        est_timer = session.estimate_timer(state, now_ts=captured_at or None)
         context = dict(
             was_declined=session.was_declined,
             decline_reason=session.decline_reason,
@@ -67,6 +67,7 @@ class FramePipeline:
             vip_latched=session.vip_latched,
             unsupported_agent_latched=session.unsupported_agent_latched,
             est_timer=est_timer,
+            final_bid_captured_at=captured_at,
         )
         if stage == "settle":
             session.update(img, state, {}, captured_at=captured_at or None)
