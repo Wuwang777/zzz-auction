@@ -153,8 +153,20 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt
 
 ## 🤝 参与贡献
 
-欢迎通过 Issue 反馈识别误差或提交 Pull Request 改进算法与界面。提交代码前请确保：
+欢迎通过 Issue 反馈识别误差，或提交 Pull Request 改进算法与界面。
+
+### 贡献实盘数据
+
+欢迎分享实盘记录，供大家回测和比较估值策略。
+
+1. Fork 本仓库。
+2. 在你的 Fork 中创建 `./backtest_data/{github_username}/`，把 `{github_username}` 替换成你的 GitHub 用户名，再将你愿意公开分享的实盘数据放进去。可以直接保留按日期分组的目录结构。
+3. 提交这些文件，并向本仓库发起 Pull Request。
+
+### 贡献代码
+
+提交代码前请确保：
 
 1. 全量单元测试与 `tests/test_architecture.py` 架构约束全部通过；
-2. 不向仓库提交个人对局日志（`logs/`）、临时脚本或敏感信息；
+2. 不提交仓库根目录下的 `logs/`、临时脚本或敏感信息；
 3. 严格遵守本项目的纯视觉分析原则与开源学习定位。
