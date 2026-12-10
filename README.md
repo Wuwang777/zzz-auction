@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/preview/logo.png" alt="ZZZ Auction 项目图标" width="120" />
+
 # ZZZ Auction
 
 **基于计算机视觉与组合概率模型的桌面拍卖估值与决策参考工具**
