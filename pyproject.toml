@@ -13,4 +13,5 @@ dependencies = [
     "onnxruntime-ep-nv-tensorrt-rtx-cu13==0.5.1",
     "pywebview==6.2.1",
     "ortools==9.15.6755",
+    "highspy==1.16.1",
 ]
