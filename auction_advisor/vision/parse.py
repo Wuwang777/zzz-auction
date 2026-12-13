@@ -857,6 +857,9 @@ class VisionAnalyzer:
                 elif "已达上限" in t:
                     cards[idx]["bought"] = True
                 elif cy - (155 + idx * 145) > 85:
+                    if t in ("免费", "0"):
+                        cards[idx]["price"] = 0
+                        continue
                     v = _first_int(t)
                     if v is None:
                         continue
@@ -866,7 +869,8 @@ class VisionAnalyzer:
                 else:
                     cards[idx]["text"] += t
             state["clues"] = cards
-            state["can_continue"] = saw_cont or not saw_wait
+            state["buy_continue_visible"] = saw_cont
+            state["can_continue"] = not saw_wait
             return state
         if state["stage"] == "clue_bid":
             rres, _ = ocr(rgb[155:595, 890:1195])

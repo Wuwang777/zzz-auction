@@ -16,6 +16,40 @@ class TakeoverTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch("auction_advisor.executor.click.is_game_foreground", return_value=True))
 
+    def test_buy_click_requires_new_purchase_confirmation_before_continue(self):
+        takeover = Takeover()
+        buy = ScanUpdate(
+            "", "", "", stage="buy", round_num=1, game_rect={"hwnd": 1},
+            action_hints=resolve_action_hints("buy", {}, {"headline": "建议买第 1 条"}),
+            captured_at=10.1, captured_in_foreground=True,
+        )
+        skip = replace(
+            buy, captured_at=11.0, buy_continue_reason="skip",
+            action_hints=resolve_action_hints("buy", {}, {"headline": "不买，点继续"}),
+        )
+        with patch("auction_advisor.executor.click.monotonic", return_value=10.0) as clock, patch(
+            "auction_advisor.executor.click._click", return_value=True
+        ) as click, patch("auction_advisor.executor.click._same_screen", return_value=True) as check:
+            takeover.enable(True)
+            clock.return_value = 10.2
+            takeover.process(buy)
+            clock.return_value = 11.2
+            takeover.process(skip)
+            confirmed = replace(skip, buy_continue_reason="purchased")
+            takeover.process(replace(confirmed, captured_at=10.15))
+            check.assert_not_called()
+            click.assert_called_once()
+            check.return_value = False
+            takeover.process(confirmed)
+            click.assert_called_once()
+            check.return_value = True
+            takeover.process(confirmed)
+            self.assertEqual(click.call_args.args[1].key, "continue_btn")
+            self.assertEqual(click.call_count, 2)
+            clock.return_value = 12.2
+            takeover.process(replace(skip, round_num=2, captured_at=12.0))
+            self.assertEqual(click.call_count, 3)
+
     def test_requires_fresh_foreground_recommendation_and_clicks_once(self):
         takeover = Takeover()
         advice = {"headline": "🛒 建议买第 1 条 (3,000)"}

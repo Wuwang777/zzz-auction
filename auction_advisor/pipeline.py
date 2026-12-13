@@ -10,7 +10,7 @@ import time
 
 from . import confirmation, conversion, settings, tier_rules
 from .agents import AGENT_NAMES
-from .contracts import Observation, SolveContext
+from .contracts import Decision, Observation, SolveContext
 from .events import ScanSettings, ScanUpdate
 from .executor.click import capture_action_patches
 from .executor.hints import hints_from_actions
@@ -22,6 +22,37 @@ class FramePipeline:
         self.session = session
         self.engine = engine
         self.solver = solver or solver_for(engine)
+        self._skip_key = None
+        self._skip_since = 0.0
+
+    def _check_buy(self, state, decision, hwnd, captured_at):
+        """The header can appear before the three offers have finished animating."""
+        cards = state.get("clues") or []
+        bought = any(c.get("bought") or c.get("purchased") for c in cards)
+        action = next((a.kind for a in decision.actions if not a.secondary), "")
+        previous = self._skip_key
+        self._skip_key = None
+
+        def wait(detail):
+            return Decision(headline="正在核对购买线索", detail=detail,
+                            color="#ffd966", stage="buy", ev=decision.ev), None
+
+        offers = tuple(((c.get("text") or "").strip(), c.get("price")) for c in cards)
+        if not bought and (action.startswith("buy_slot_") or action == "continue_btn"):
+            if len(offers) != 3 or any(not text or price is None for text, price in offers):
+                return wait("等待三条线索和价格显示完整。")
+        if action != "continue_btn":
+            return decision, None
+        if not state.get("can_continue") or not state.get("buy_continue_visible"):
+            return wait("等待「继续」按钮。")
+        if bought:
+            return decision, "purchased"
+        self._skip_key = (hwnd, self.session.match_id, state.get("round_num"), offers)
+        if previous != self._skip_key:
+            self._skip_since = captured_at
+        if captured_at - self._skip_since < 0.8:
+            return wait("正在复核三条线索，确认本轮是否跳过。")
+        return decision, "skip"
 
     # ------------------------------------------------------------------
     def process(
@@ -30,6 +61,8 @@ class FramePipeline:
     ) -> ScanUpdate:
         session = self.session
         engine = self.engine
+        if stage != "buy":
+            self._skip_key = None
         if stage in (conversion.STAGE, confirmation.STAGE):
             session.clear_settlement_observation()
             return self._process_dialog(
@@ -104,6 +137,11 @@ class FramePipeline:
             text_clues=tuple(text_clues or ()),
         )
         decision = self.solver.solve(observation, solve_ctx)
+        buy_continue_reason = None
+        if stage == "buy":
+            decision, buy_continue_reason = self._check_buy(
+                state, decision, rect.get("hwnd"), captured_at or started,
+            )
         advice = decision.as_advice()
 
         if stage != "settle":
@@ -176,6 +214,7 @@ class FramePipeline:
             active=bool(session.active),
             settle_saved=bool(session.settle_saved),
             settle_can_continue=context.get("settle_can_continue", False),
+            buy_continue_reason=buy_continue_reason,
             frame_ms=elapsed_ms,
             backend=backend,
             logged=logged,

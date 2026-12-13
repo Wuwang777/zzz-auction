@@ -10,6 +10,7 @@ import numpy as np
 from auction_advisor.action_hints import resolve_action_hints
 from auction_advisor.catalog import load_catalog
 from auction_advisor.events import ScanSettings
+from auction_advisor.contracts import Action, Decision
 from auction_advisor.pipeline import FramePipeline
 from auction_advisor.storage import MatchStore
 from auction_advisor.strategies import default_strategies_dir, load_strategies
@@ -65,6 +66,39 @@ class StubSession:
 
 
 class PipelineEquivalenceTests(unittest.TestCase):
+    def test_buy_waits_for_full_offers_and_stable_skip_but_not_purchase(self):
+        engine = self._engine("exact_calc")
+        session = StubSession()
+        pipeline = FramePipeline(session, engine)
+        cards = [dict(text="", price=None, bought=False) for _ in range(3)]
+        state = dict(self._state(), stage="buy", clues=cards, round_num=1, buy_continue_visible=True)
+
+        def frame(ts, key="continue_btn"):
+            pipeline.solver.solve = lambda *_: Decision(
+                headline=key, actions=(Action(key),), stage="buy",
+            )
+            update = pipeline.process(None, state, "buy", {"hwnd": 1}, ts, "cpu",
+                                      ScanSettings(), captured_at=ts)
+            return [h.key for h in update.action_hints]
+
+        self.assertEqual(frame(10), [])
+        cards[0].update(text="第一条", price=8000)
+        self.assertEqual(frame(10.2, "buy_slot_1"), [])
+        cards[1].update(text="第二条", price=6000)
+        cards[2].update(text="第三条", price=6000)
+        self.assertEqual(frame(10.55, "buy_slot_3"), ["buy_slot_3"])
+        self.assertEqual(frame(11), [])
+        self.assertEqual(frame(11.2), [])
+        cards[0]["price"] = 0
+        self.assertEqual(frame(12), [])
+        self.assertEqual(frame(12.9), ["continue_btn"])
+        state["round_num"] = 2
+        self.assertEqual(frame(13), [])
+        cards[2].update(bought=True, price=None)
+        self.assertEqual(frame(13.3), ["continue_btn"])
+        state["buy_continue_visible"] = False
+        self.assertEqual(frame(13.7), [])
+
     @classmethod
     def setUpClass(cls):
         root = Path(__file__).resolve().parent.parent

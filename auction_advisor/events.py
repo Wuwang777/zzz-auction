@@ -55,6 +55,7 @@ class ScanUpdate:
     perf: dict | None = None
     settle_can_continue: bool = False
     final_bid_seconds: int | None = None
+    buy_continue_reason: str | None = None
 
 
 @dataclass(frozen=True)

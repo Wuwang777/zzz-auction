@@ -299,6 +299,14 @@ class Takeover:
         if not hint:
             return "等待可执行的建议"
         settle_next = hint.key == "settle_next"
+        buy_continue = update.stage == "buy" and hint.key == "continue_btn"
+        if buy_continue:
+            if update.buy_continue_reason not in ("purchased", "skip"):
+                return "等待核对购买线索"
+            if "buy_slot" in self.clicked and (
+                update.buy_continue_reason != "purchased" or update.captured_at <= self.last_click
+            ):
+                return "已点击购买，等待游戏确认已购"
         if settle_next and (update.stage != "settle" or not update.settle_can_continue):
             return "等待结算估值连续 3 秒不变"
         conversion = hint.key.startswith("conversion_")
@@ -327,7 +335,7 @@ class Takeover:
                 image = _capture_current(rect)
                 if image is None or not action_matches(image, update.retention, hint.key):
                     return "藏品选择或按钮状态已变化，等待重新识别"
-            elif popup or settle_next or age > MAX_FRAME_AGE:
+            elif popup or settle_next or buy_continue or age > MAX_FRAME_AGE:
                 if not _same_screen(rect, hint, update.action_patches):
                     return "画面或按钮已变化，等待重新识别"
         except (OSError, ScreenShotError):
