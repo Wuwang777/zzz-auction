@@ -50,6 +50,17 @@ _REC_TRT_PROFILE = {
     "nv_profile_max_shapes": "x:16x3x48x2560",
 }
 
+# RapidOCR normally resizes the short side to 736. Keep landscape and
+# portrait buckets separate so narrow crops don't need a full-screen canvas.
+_DET_TEMPLATES = tuple((1, 3, h, w) for h, w in (
+    (736, 736), (736, 1024), (736, 1536), (736, 2048), (736, 3072), (736, 4096),
+    (1024, 736), (1536, 736), (2048, 736),
+    (1088, 1920), (1536, 2560), (2048, 4096),
+))
+_REC_TEMPLATES = tuple(
+    (n, 3, 48, w) for n in (1, 6) for w in (320, 480, 640, 960, 1280, 1920, 2560)
+)
+
 
 def _install_dml_session_patch():
     """修补 RapidOCR 的 OrtInferSession 以支持 DirectML 多卡 device_id 与防显存飙升设置。"""
@@ -196,6 +207,8 @@ class TrtRtxInferSession:
         ep_device,
         profile_opts: dict[str, str],
         cache_dir: str,
+        *,
+        templates: tuple,
         num_threads: int = 2,
     ):
         Path(cache_dir).mkdir(parents=True, exist_ok=True)
@@ -214,23 +227,51 @@ class TrtRtxInferSession:
         self.cpu_retries = 0
         self.min_shape = self._profile_shape(profile_opts["nv_profile_min_shapes"])
         self.max_shape = self._profile_shape(profile_opts["nv_profile_max_shapes"])
+        self.templates = templates
 
     @staticmethod
     def _profile_shape(option):
         return tuple(map(int, option.split(":", 1)[1].split("x")))
 
-    def __call__(self, batch: np.ndarray) -> list[np.ndarray]:
-        arr = np.ascontiguousarray(batch, dtype=np.float32)
-        inputs = {self._input_name: arr}
-        if len(arr.shape) == len(self.min_shape) and all(
-            low <= size <= high for low, size, high in zip(self.min_shape, arr.shape, self.max_shape)
+    def _template(self, shape):
+        if len(shape) != 4 or not all(
+            low <= size <= high for low, size, high in zip(self.min_shape, shape, self.max_shape)
         ):
-            try:
-                return self.session.run(self._output_names, inputs)
-            except (EPFail, Fail, RuntimeException) as error:
-                logger.warning("TensorRT-RTX 单次推理失败 | input=%s error=%s", arr.shape, error)
+            return None
+        n, _, h, w = shape
+        return min(
+            (t for t in self.templates if n <= t[0] and h <= t[2] and w <= t[3]),
+            key=lambda t: t[0] * t[2] * t[3], default=None,
+        )
+
+    def _run_template(self, batch, template):
+        n, _, h, w = batch.shape
+        if batch.shape == template:
+            padded = np.ascontiguousarray(batch, dtype=np.float32)
         else:
-            logger.warning("TensorRT-RTX 输入超出配置范围 | input=%s", arr.shape)
+            # Zero in normalized space matches RapidOCR's recognition padding.
+            padded = np.zeros(template, dtype=np.float32)
+            padded[:n, :, :h, :w] = batch
+        outputs = self.session.run(self._output_names, {self._input_name: padded})
+        if batch.shape != template:
+            if outputs[0].ndim == 4:
+                # DBPostProcess maps this probability map to the original crop.
+                outputs[0] = outputs[0][:n, :, :h, :w].copy()
+            else:
+                # PP-OCRv4 rec: ceil(w / 4), then floor division by 2.
+                # Drop dummy rows and padded time steps before CTC decoding.
+                outputs[0] = outputs[0][:n, :(w + 3) // 8, :].copy()
+        return outputs
+
+    def __call__(self, batch: np.ndarray) -> list[np.ndarray]:
+        template = self._template(batch.shape)
+        if template is not None:
+            try:
+                return self._run_template(batch, template)
+            except (EPFail, Fail, RuntimeException) as error:
+                logger.warning("TensorRT-RTX 单次推理失败 | input=%s template=%s error=%s", batch.shape, template, error)
+        else:
+            logger.warning("TensorRT-RTX 输入超出模板范围 | input=%s", batch.shape)
         if self._cpu_session is None:
             options = _ort.SessionOptions()
             options.intra_op_num_threads = OCR_CPU_THREADS
@@ -239,6 +280,7 @@ class TrtRtxInferSession:
                 self._model_path, sess_options=options, providers=["CPUExecutionProvider"]
             )
         self.cpu_retries += 1
+        inputs = {self._input_name: np.ascontiguousarray(batch, dtype=np.float32)}
         return self._cpu_session.run(self._output_names, inputs)
 
     def have_key(self, key: str = "character") -> bool:
@@ -401,6 +443,7 @@ def create_ocr_engine(
                     ep_devs[gid],
                     _DET_TRT_PROFILE,
                     cache_dir,
+                    templates=_DET_TEMPLATES,
                     num_threads=OCR_GPU_HELPER_THREADS,
                 )
                 rec_sess = TrtRtxInferSession(
@@ -408,6 +451,7 @@ def create_ocr_engine(
                     ep_devs[gid],
                     _REC_TRT_PROFILE,
                     cache_dir,
+                    templates=_REC_TEMPLATES,
                     num_threads=OCR_GPU_HELPER_THREADS,
                 )
                 ocr = SlimRapidOCR(

@@ -4,7 +4,10 @@ from unittest.mock import Mock, patch
 import numpy as np
 from onnxruntime.capi.onnxruntime_pybind11_state import EPFail
 
-from auction_advisor.vision.ocr import TextDetector, TrtRtxInferSession, TrtTextDetector
+from auction_advisor.vision.ocr import (
+    TextDetector, TrtRtxInferSession, TrtTextDetector,
+    _DET_TEMPLATES, _DET_TRT_PROFILE, _REC_TEMPLATES, _REC_TRT_PROFILE,
+)
 from auction_advisor.events import ScanSettings, ScanUpdate
 from auction_advisor.scanner import ScanWorker
 from auction_advisor.vision.cache import VisionCache
@@ -66,21 +69,57 @@ class TensorRtProfileTests(unittest.TestCase):
         self.assertEqual(limits, [640, 736])
         self.assertEqual(detector.limit_side_len, 736)
 
-    def test_failed_or_oversized_input_uses_cpu_without_replacing_gpu(self):
+    def _session(self, templates, profile):
         session = object.__new__(TrtRtxInferSession)
-        gpu = session.session = Mock()
-        cpu = session._cpu_session = Mock()
-        gpu.run.side_effect = [EPFail("single run failed"), "gpu"]
-        cpu.run.return_value = "cpu"
-        session.min_shape = (1, 3, 32, 32)
-        session.max_shape = (1, 3, 64, 64)
+        session.session = Mock()
+        session._cpu_session = Mock()
+        session.templates = templates
+        session.min_shape = session._profile_shape(profile["nv_profile_min_shapes"])
+        session.max_shape = session._profile_shape(profile["nv_profile_max_shapes"])
         session.cpu_retries = 0
         session._input_name = "x"
         session._output_names = ["y"]
+        return session
 
-        valid = np.zeros((1, 3, 32, 32), dtype=np.float32)
-        oversized = np.zeros((1, 3, 96, 32), dtype=np.float32)
-        self.assertEqual(session(valid), "cpu")
+    def test_detection_templates_preserve_origin_and_crop_probability_map(self):
+        session = self._session(_DET_TEMPLATES, _DET_TRT_PROFILE)
+        session.session.run.side_effect = lambda _, inputs: [inputs["x"][:, :1]]
+        for h, w, expected in (
+            (736, 2944, (736, 3072)), (736, 3008, (736, 3072)),
+            (1472, 704, (1536, 736)), (960, 1600, (1088, 1920)),
+        ):
+            batch = np.ones((1, 3, h, w), dtype=np.float32)
+            output = session(batch)[0]
+            padded = session.session.run.call_args.args[1]["x"]
+            self.assertEqual(padded.shape[2:], expected)
+            self.assertFalse(padded[:, :, h:, :].any())
+            self.assertFalse(padded[:, :, :, w:].any())
+            np.testing.assert_array_equal(output, batch[:, :1])
+
+    def test_recognition_trims_dummy_rows_and_padded_ctc_steps(self):
+        session = self._session(_REC_TEMPLATES, _REC_TRT_PROFILE)
+        for n, width, steps in ((1, 320, 40), (2, 324, 40), (5, 325, 41), (6, 480, 60)):
+            rows = 1 if n == 1 else 6
+            cols = 320 if width == 320 else 480
+            logits = np.arange(rows * (cols // 8) * 2).reshape(rows, cols // 8, 2)
+            session.session.run.return_value = [logits]
+            result = session(np.ones((n, 3, 48, width), dtype=np.float32))[0]
+            padded = session.session.run.call_args.args[1]["x"]
+            self.assertEqual(padded.shape, (rows, 3, 48, cols))
+            self.assertFalse(padded[n:].any())
+            self.assertFalse(padded[:, :, :, width:].any())
+            np.testing.assert_array_equal(result, logits[:n, :steps])
+
+    def test_failed_or_oversized_input_uses_cpu_without_replacing_gpu(self):
+        session = self._session(_REC_TEMPLATES, _REC_TRT_PROFILE)
+        gpu, cpu = session.session, session._cpu_session
+        gpu.run.side_effect = [EPFail("single run failed"), "gpu"]
+        cpu.run.return_value = "cpu"
+        valid = np.zeros((1, 3, 48, 320), dtype=np.float32)
+        oversized = np.zeros((1, 3, 48, 2561), dtype=np.float32)
+        partial = np.zeros((2, 3, 48, 325), dtype=np.float32)
+        self.assertEqual(session(partial), "cpu")
+        self.assertIs(cpu.run.call_args.args[1]["x"], partial)
         self.assertEqual(session(oversized), "cpu")
         self.assertEqual(session(valid), "gpu")
         self.assertIs(session.session, gpu)

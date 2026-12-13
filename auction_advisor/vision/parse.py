@@ -49,8 +49,9 @@ _TIMER_STAGE_LABELS = ("线索购买", "线索拍卖", "出价阶段")
 _HEADER_TIMER = (slice(4, 40), slice(522, 558))
 _HEADER_TIMER_SEARCH = (slice(4, 51), slice(514, 565))
 
-_RE_BAD_COMMA_INT = re.compile(r"\d,\d{1,2}(?!\d)")
-_RE_INT_NUMS = re.compile(r"-?\d{1,3}(?:,\d{3})+|-?\d+")
+_RE_AMOUNT_TOKEN = re.compile(r"-?\d+(?:[.,]+\d+)*")
+_RE_GROUPED_AMOUNT = re.compile(r"-?\d{1,3}(?:[.,]\d{3})+")
+_AMOUNT_TRANSLATION = str.maketrans({"，": ",", "．": ".", " ": None})
 _RE_ROUND_NUM = re.compile(r"第(\d)回合")
 _RE_TILDE_SPLIT = re.compile(r"[~～]")
 _RE_HAS_DIGIT = re.compile(r"\d")
@@ -93,13 +94,15 @@ def _classify_rgb(r, g, b):
 
 
 def _first_int(text):
-    clean = text.replace("，", ",").replace(" ", "")
-    if _RE_BAD_COMMA_INT.search(clean):
-        return
-    nums = _RE_INT_NUMS.findall(clean)
+    """Read a whole coin amount, including OCR dots in place of grouping commas."""
+    nums = _RE_AMOUNT_TOKEN.findall(text.translate(_AMOUNT_TRANSLATION))
     if not nums:
-        return
-    return int(max(nums, key=len).replace(",", ""))
+        return None
+    # Validate the entire token before stripping separators: never read 3.248,250 as 248250.
+    for num in nums:
+        if ("," in num or "." in num) and not _RE_GROUPED_AMOUNT.fullmatch(num):
+            return None
+    return int(max(nums, key=len).replace(",", "").replace(".", ""))
 
 
 def _recognize_timer(ocr, timer_pixels, min_confidence=0.45):
@@ -934,9 +937,9 @@ class VisionAnalyzer:
                             state["big_bid_step"] = v
                 elif 585 <= cy <= 638:
                     if "次数" in t:
-                        q = _first_int(t)
-                        if q is not None and 0 <= q <= 20:
-                            state["bid_quota"] = q
+                        quota = re.search(r"次数\D*?(\d+)(?![\d.,，．])", t)
+                        if quota and int(quota[1]) <= 20:
+                            state["bid_quota"] = int(quota[1])
                     if "失败" in t or "高于当前" in t:
                         state["bid_failed"] = True
                 elif 638 <= cy <= 695:
