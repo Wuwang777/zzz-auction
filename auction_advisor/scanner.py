@@ -35,6 +35,7 @@ class ScanWorker:
     def __init__(self, capture_factory, create_ocr, vision, engine, store):
         self.capture_factory = capture_factory
         self.create_ocr = create_ocr
+        self._active_ocr = None
         self.vision = vision
         self.engine = engine
         self.events = SimpleQueue()
@@ -67,10 +68,17 @@ class ScanWorker:
         except Exception as error:
             logger.exception("Capture worker stopped")
             self.events.put(ScanUpdate("无法开始识别", str(error), "#ff6666"))
+        finally:
+            self._detach_ocr()
+
+    def _open_ocr(self, device):
+        result = self.create_ocr(device)
+        self._active_ocr = result[0]
+        return result
 
     def _scan(self, capture):
         previous = self.options
-        ocr, backend, accelerated, fallback = self.create_ocr(previous.ocr_device)
+        ocr, backend, accelerated, fallback = self._open_ocr(previous.ocr_device)
         reported_backend = backend
         rule = tier_rules.get_tier_rule(previous.tier)
         self.events.put(OcrStatus(backend))
@@ -101,7 +109,7 @@ class ScanWorker:
                 self._detach_ocr()
                 ocr = None
                 gc.collect()
-                ocr, backend, accelerated, fallback = self.create_ocr(options.ocr_device)
+                ocr, backend, accelerated, fallback = self._open_ocr(options.ocr_device)
                 reported_backend = backend
                 self.events.put(OcrStatus(backend))
                 if fallback:
@@ -143,12 +151,14 @@ class ScanWorker:
                 if ocr is None:
                     # The failed frame's traceback has gone out of scope by now.
                     gc.collect()
-                    ocr, backend, accelerated, _ = self.create_ocr("cpu")
+                    ocr, backend, accelerated, _ = self._open_ocr("cpu")
                     backend += " (内存保护)"
                     reported_backend = backend
                     self.events.put(OcrStatus(backend))
                 if accelerated and backend.startswith("TRT-RTX"):
                     private = process_private_bytes()
+                    if private is not None:
+                        private += ocr.worker_private_bytes()
                     if private is not None and private >= _TRT_PRIVATE_LIMIT:
                         raise MemoryError(f"进程私有提交已达 {private / 1024**3:.2f} GiB")
                 t_grab0 = time.monotonic()
@@ -255,6 +265,9 @@ class ScanWorker:
             self.stop_event.wait(max(preset["min_pause"], period - (time.monotonic() - started)))
 
     def _detach_ocr(self):
+        engine, self._active_ocr = self._active_ocr, None
+        if hasattr(engine, "close"):
+            engine.close()
         cache = getattr(self.vision, "cache", None)
         if cache is not None:
             cache.activate_ocr(None)

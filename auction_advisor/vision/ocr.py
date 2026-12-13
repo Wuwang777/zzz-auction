@@ -17,7 +17,6 @@ import cv2
 import numpy as np
 import onnxruntime as _ort
 import rapidocr_onnxruntime.utils.infer_engine as _rapid_ie
-from onnxruntime.capi.onnxruntime_pybind11_state import EPFail, Fail, RuntimeException
 from rapidocr_onnxruntime import RapidOCR
 from rapidocr_onnxruntime.ch_ppocr_det import TextDetector
 from rapidocr_onnxruntime.ch_ppocr_det.utils import DBPostProcess
@@ -33,6 +32,7 @@ from rapidocr_onnxruntime.main import (
 )
 
 from ..settings import OCR_CPU_THREADS, OCR_GPU_HELPER_THREADS
+from .trt_pool import TrtSessionPool
 
 
 logger = logging.getLogger(__name__)
@@ -199,32 +199,48 @@ def enumerate_ocr_gpus(dxgi_gpus=None):
     return gpus
 
 
+def _build_trt_session(model_path, shape, *, ep_device, cache_root):
+    # A session must never alternate shapes, even after both have warmed up.
+    dims = "x".join(map(str, shape))
+    cache_dir = cache_root / Path(model_path).stem / dims
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    so = _ort.SessionOptions()
+    so.intra_op_num_threads = OCR_GPU_HELPER_THREADS
+    so.inter_op_num_threads = 1
+    opts = {f"nv_profile_{bound}_shapes": f"x:{dims}" for bound in ("min", "opt", "max")}
+    opts["nv_runtime_cache_path"] = str(cache_dir)
+    so.add_provider_for_devices([ep_device], opts)
+    session = _ort.InferenceSession(model_path, sess_options=so)
+    session.disable_fallback()
+    if ep_device.ep_name not in session.get_providers():
+        raise RuntimeError("TensorRT-RTX 执行提供程序未启用")
+    session.run(None, {session.get_inputs()[0].name: np.zeros(shape, dtype=np.float32)})
+    return session
+
+
 class TrtRtxInferSession:
     """兼容 RapidOCR OrtInferSession 的 TensorRT-RTX 推理会话。"""
 
     def __init__(
         self,
         model_path: str,
-        ep_device,
+        pool,
         profile_opts: dict[str, str],
-        cache_dir: str,
         *,
+        model: str,
         templates: tuple,
-        num_threads: int = 2,
     ):
-        Path(cache_dir).mkdir(parents=True, exist_ok=True)
+        self.pool = pool
+        self._model = model
+        # CPU is immediately available for metadata and for misses during warm-up.
         so = _ort.SessionOptions()
-        so.intra_op_num_threads = max(1, int(num_threads))
+        so.intra_op_num_threads = OCR_CPU_THREADS
         so.inter_op_num_threads = 1
-        opts = dict(profile_opts)
-        opts["nv_runtime_cache_path"] = cache_dir
-        so.add_provider_for_devices([ep_device], opts)
-        self.session = _ort.InferenceSession(model_path, sess_options=so)
-        self.session.disable_fallback()
-        self._input_name = self.session.get_inputs()[0].name
-        self._output_names = [o.name for o in self.session.get_outputs()]
-        self._model_path = model_path
-        self._cpu_session = None
+        self._cpu_session = _ort.InferenceSession(
+            model_path, sess_options=so, providers=["CPUExecutionProvider"]
+        )
+        self._input_name = self._cpu_session.get_inputs()[0].name
+        self._output_names = [o.name for o in self._cpu_session.get_outputs()]
         self.cpu_retries = 0
         self.min_shape = self._profile_shape(profile_opts["nv_profile_min_shapes"])
         self.max_shape = self._profile_shape(profile_opts["nv_profile_max_shapes"])
@@ -245,50 +261,36 @@ class TrtRtxInferSession:
             key=lambda t: t[0] * t[2] * t[3], default=None,
         )
 
-    def _run_template(self, batch, template):
-        n, _, h, w = batch.shape
-        if batch.shape == template:
-            padded = np.ascontiguousarray(batch, dtype=np.float32)
-        else:
-            # Zero in normalized space matches RapidOCR's recognition padding.
-            padded = np.zeros(template, dtype=np.float32)
-            padded[:n, :, :h, :w] = batch
-        outputs = self.session.run(self._output_names, {self._input_name: padded})
-        if batch.shape != template:
-            if outputs[0].ndim == 4:
-                # DBPostProcess maps this probability map to the original crop.
-                outputs[0] = outputs[0][:n, :, :h, :w].copy()
-            else:
-                # PP-OCRv4 rec: ceil(w / 4), then floor division by 2.
-                # Drop dummy rows and padded time steps before CTC decoding.
-                outputs[0] = outputs[0][:n, :(w + 3) // 8, :].copy()
-        return outputs
-
     def __call__(self, batch: np.ndarray) -> list[np.ndarray]:
         template = self._template(batch.shape)
-        if template is not None:
-            try:
-                return self._run_template(batch, template)
-            except (EPFail, Fail, RuntimeException) as error:
-                logger.warning("TensorRT-RTX 单次推理失败 | input=%s template=%s error=%s", batch.shape, template, error)
-        else:
+        if template is None:
             logger.warning("TensorRT-RTX 输入超出模板范围 | input=%s", batch.shape)
-        if self._cpu_session is None:
-            options = _ort.SessionOptions()
-            options.intra_op_num_threads = OCR_CPU_THREADS
-            options.inter_op_num_threads = 1
-            self._cpu_session = _ort.InferenceSession(
-                self._model_path, sess_options=options, providers=["CPUExecutionProvider"]
-            )
-        self.cpu_retries += 1
-        inputs = {self._input_name: np.ascontiguousarray(batch, dtype=np.float32)}
-        return self._cpu_session.run(self._output_names, inputs)
+            self.cpu_retries += 1
+            inputs = {self._input_name: np.ascontiguousarray(batch, dtype=np.float32)}
+            return self._cpu_session.run(self._output_names, inputs)
+
+        n, _, h, w = batch.shape
+        output = self.pool.run(self._model, template, batch)
+        if output is None:
+            # Keep the same spatial padding during warm-up. Unpadded CPU crops
+            # can change detection boxes and recognition results cached by VisionCache.
+            self.cpu_retries += 1
+            if batch.shape[2:] == template[2:]:
+                padded = np.ascontiguousarray(batch, dtype=np.float32)
+            else:
+                padded = np.zeros((n, *template[1:]), dtype=np.float32)
+                padded[:, :, :h, :w] = batch
+            output = self._cpu_session.run(self._output_names, {self._input_name: padded})[0]
+        if output.ndim == 4:
+            return [output[:n, :, :h, :w]]
+        # PP-OCRv4 rec: ceil(w / 4), then floor division by 2.
+        return [output[:n, :(w + 3) // 8, :]]
 
     def have_key(self, key: str = "character") -> bool:
-        return key in self.session.get_modelmeta().custom_metadata_map
+        return key in self._cpu_session.get_modelmeta().custom_metadata_map
 
     def get_character_list(self, key: str = "character") -> list[str]:
-        val = self.session.get_modelmeta().custom_metadata_map.get(key, "")
+        val = self._cpu_session.get_modelmeta().custom_metadata_map.get(key, "")
         return val.splitlines()
 
 
@@ -412,6 +414,15 @@ class SlimRapidOCR(RapidOCR):
         return sum(getattr(session, "cpu_retries", 0)
                    for session in (self.text_det.infer, self.text_rec.session))
 
+    def close(self):
+        if isinstance(self.text_det.infer, TrtRtxInferSession):
+            self.text_det.infer.pool.close()
+
+    def worker_private_bytes(self):
+        if isinstance(self.text_det.infer, TrtRtxInferSession):
+            return self.text_det.infer.pool.private_bytes()
+        return 0
+
 
 def _find_gpu_short(gpu_list, backend: str, gid: int, prefix: str) -> str:
     for g in gpu_list or []:
@@ -451,43 +462,33 @@ def create_ocr_engine(
         except Exception:
             gid = 0
         g_short = _find_gpu_short(gpu_list, "trt_rtx", gid, "TRT-RTX")
+        pool = None
         try:
             ep_name, ep_devs = _ensure_trt_rtx_registered()
             if ep_name and len(ep_devs) > gid >= 0:
                 det_path = Path(model_paths["det_model_path"]).resolve()
                 assets_root = det_path.parents[1] if len(det_path.parents) > 1 else Path("assets")
-                cache_dir = str(assets_root / "trt_rtx_cache")
+                pool = TrtSessionPool(
+                    gid, {"det": model_paths["det_model_path"], "rec": model_paths["rec_model_path"]},
+                    assets_root / "trt_rtx_cache" / f"gpu{gid}",
+                    max_elements=max(int(np.prod(t)) for t in _DET_TEMPLATES),
+                )
                 det_sess = TrtRtxInferSession(
-                    model_paths["det_model_path"],
-                    ep_devs[gid],
-                    _DET_TRT_PROFILE,
-                    cache_dir,
-                    templates=_DET_TEMPLATES,
-                    num_threads=OCR_GPU_HELPER_THREADS,
+                    model_paths["det_model_path"], pool, _DET_TRT_PROFILE, model="det", templates=_DET_TEMPLATES,
                 )
                 rec_sess = TrtRtxInferSession(
-                    model_paths["rec_model_path"],
-                    ep_devs[gid],
-                    _REC_TRT_PROFILE,
-                    cache_dir,
-                    templates=_REC_TEMPLATES,
-                    num_threads=OCR_GPU_HELPER_THREADS,
+                    model_paths["rec_model_path"], pool, _REC_TRT_PROFILE, model="rec", templates=_REC_TEMPLATES,
                 )
                 ocr = SlimRapidOCR(
                     det_session=det_sess,
                     rec_session=rec_sess,
                     **model_paths,
                 )
-                ocr(np.zeros((64, 64, 3), dtype=np.uint8))
-                if all(ep_name in runner.session.get_providers() for runner in (det_sess, rec_sess)):
-                    elapsed = (time.perf_counter() - started) * 1000.0
-                    logger.info(
-                        "OCR 引擎就绪 | backend=%s (TensorRT-RTX) 耗时=%.1fms",
-                        g_short,
-                        elapsed,
-                    )
-                    return ocr, g_short, True, None
+                logger.info("OCR 引擎就绪 | backend=%s 按需后台预热", g_short)
+                return ocr, g_short, True, None
         except Exception as error:
+            if pool is not None:
+                pool.close()
             logger.warning("TensorRT-RTX 初始化异常，将回退 CPU: %s", error)
         ocr_fb = SlimRapidOCR(
             intra_op_num_threads=OCR_CPU_THREADS,

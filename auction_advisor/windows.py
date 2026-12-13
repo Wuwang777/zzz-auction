@@ -27,11 +27,11 @@ class _ProcessMemoryCountersEx(ctypes.Structure):
     ]
 
 
-def process_private_bytes():
+def process_private_bytes(handle=-1):
     counters = _ProcessMemoryCountersEx()
     counters.cb = ctypes.sizeof(counters)
     if hasattr(ctypes, "windll") and ctypes.windll.psapi.GetProcessMemoryInfo(
-        wt.HANDLE(-1), ctypes.byref(counters), counters.cb
+        wt.HANDLE(handle), ctypes.byref(counters), counters.cb
     ):
         return counters.PrivateUsage
     return None
