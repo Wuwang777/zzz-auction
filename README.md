@@ -145,7 +145,7 @@ uv run main.py
 运行全量单元测试（包含三层架构依赖隔离检查）：
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests
+uv run python -m unittest discover -s tests
 ```
 
 ---
