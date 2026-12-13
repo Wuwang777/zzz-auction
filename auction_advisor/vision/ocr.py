@@ -13,6 +13,7 @@ import re
 import time
 from pathlib import Path
 
+import cv2
 import numpy as np
 import onnxruntime as _ort
 import rapidocr_onnxruntime.utils.infer_engine as _rapid_ie
@@ -301,6 +302,24 @@ class Float32TextDetector(TextDetector):
 
 
 class TrtTextDetector(Float32TextDetector):
+    def get_preprocess(self, max_wh):
+        op = super().get_preprocess(max_wh)
+        # Apply RapidOCR's exact per-channel normalization to the 256 possible
+        # pixel values instead of evaluating it over several million pixels.
+        levels = np.arange(256, dtype=np.uint8).reshape(256, 1, 1)
+        lut = op.normalize(np.repeat(levels, 3, axis=2))
+
+        def preprocess(img):
+            if img.dtype != np.uint8 or img.ndim != 3 or img.shape[2] != 3:
+                return op(img)
+            resized = op.resize(img)
+            if resized is None:
+                return None
+            # The session already materializes a contiguous NCHW buffer.
+            return op.permute(cv2.LUT(resized, lut))[None]
+
+        return preprocess
+
     def __call__(self, img):
         if img is None or self.limit_type != "min":
             return super().__call__(img)

@@ -5,7 +5,7 @@ import numpy as np
 from onnxruntime.capi.onnxruntime_pybind11_state import EPFail
 
 from auction_advisor.vision.ocr import (
-    TextDetector, TrtRtxInferSession, TrtTextDetector,
+    Float32TextDetector, TextDetector, TrtRtxInferSession, TrtTextDetector,
     _DET_TEMPLATES, _DET_TRT_PROFILE, _REC_TEMPLATES, _REC_TRT_PROFILE,
 )
 from auction_advisor.events import ScanSettings, ScanUpdate
@@ -15,7 +15,7 @@ from auction_advisor.vision.cache import VisionCache
 
 class TensorRtProfileTests(unittest.TestCase):
     def test_normalization_does_not_upcast_wide_crop(self):
-        detector = object.__new__(TrtTextDetector)
+        detector = object.__new__(Float32TextDetector)
         detector.limit_type = "min"
         detector.limit_side_len = 736
         detector.mean = detector.std = None
@@ -25,6 +25,22 @@ class TensorRtProfileTests(unittest.TestCase):
         self.assertEqual(normalized.shape, (736, 2944, 3))
         self.assertEqual(normalized.dtype, np.float32)
         np.testing.assert_allclose(normalized[0, 0], 128 / 127.5 - 1, atol=1e-6)
+
+    def test_trt_lookup_matches_rapidocr_per_channel_and_after_resize(self):
+        detector = object.__new__(TrtTextDetector)
+        detector.limit_type = "min"
+        detector.mean = [0.4, 0.5, 0.6]
+        detector.std = [0.25, 0.5, 0.75]
+        ramp = np.arange(256, dtype=np.uint8)
+        img = np.tile(np.stack((ramp, ramp[::-1], ramp ^ 127), axis=-1), (32, 1, 1))
+        for limit in (32, 96):
+            detector.limit_side_len = limit
+            reference = Float32TextDetector.get_preprocess(detector, 256)
+            fast = detector.get_preprocess(256)
+            for crop in (img, img[:, ::2], img.astype(np.float32)):
+                actual = fast(crop)
+                self.assertEqual(actual.dtype, np.float32)
+                np.testing.assert_array_equal(actual, reference(crop))
 
     def test_memory_error_resumes_on_cpu(self):
         self._check_cpu_recovery(None, [MemoryError("Unable to allocate 49.6 MiB"), {}])
