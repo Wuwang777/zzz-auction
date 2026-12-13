@@ -3,6 +3,7 @@
 from argparse import ArgumentParser, SUPPRESS
 import json
 import logging
+from logging.handlers import RotatingFileHandler
 import sys
 from functools import partial
 from pathlib import Path
@@ -23,7 +24,7 @@ from .windows import is_admin
 logger = logging.getLogger(__name__)
 
 
-def _configure_logging(debug: bool = False, probe: bool = False):
+def _configure_logging(debug: bool = False, probe: bool = False, log_dir=None):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             try:
@@ -31,11 +32,24 @@ def _configure_logging(debug: bool = False, probe: bool = False):
             except Exception:
                 pass
     level = logging.DEBUG if debug else logging.INFO
+    stream = sys.stderr if probe else sys.stdout
+    handlers = [logging.StreamHandler(stream)] if stream is not None else []
+    if log_dir is not None:
+        try:
+            log_dir.mkdir(parents=True, exist_ok=True)
+            file_handler = RotatingFileHandler(
+                log_dir / "app.log", maxBytes=2 * 1024**2, backupCount=2, encoding="utf-8"
+            )
+            file_handler.setLevel(logging.WARNING)
+            handlers.append(file_handler)
+        except OSError as error:
+            if stream is not None:
+                print(f"无法创建运行日志: {error}", file=stream)
     logging.basicConfig(
         level=level,
         format="%(asctime)s [%(levelname)-5s] [%(name)s] %(message)s",
-        datefmt="%H:%M:%S",
-        stream=sys.stderr if probe else sys.stdout,
+        datefmt="%Y-%m-%d %H:%M:%S",
+        handlers=handlers,
         force=True,
     )
     for noisy in ("PIL", "urllib3", "RapidOCR", "rapidocr_onnxruntime"):
@@ -51,7 +65,10 @@ def main(argv=None):
     modes.add_argument("--probe", action="store_true", help="输出初始化与历史数据后退出")
     modes.add_argument("--replay", action="store_true", help="在界面中回放最近一局")
     args = parser.parse_args(argv)
-    _configure_logging(debug=args.debug, probe=args.probe)
+    project_root = Path(__file__).resolve().parents[1]
+    frozen = getattr(sys, "frozen", False)
+    data_root = Path(sys.executable).resolve().parent if frozen else project_root
+    _configure_logging(debug=args.debug, probe=args.probe, log_dir=data_root / "logs")
     if not (args.self_test or args.probe or args.replay) and not is_admin():
         msg = "请以管理员身份运行本程序。\n\n右键选择「以管理员身份运行」，或在管理员终端中启动。"
         logger.error("未检测到管理员权限，程序将自动退出。")
@@ -62,9 +79,6 @@ def main(argv=None):
         except Exception:
             pass
         return 1
-    project_root = Path(__file__).resolve().parents[1]
-    frozen = getattr(sys, "frozen", False)
-    data_root = Path(sys.executable).resolve().parent if frozen else project_root
     resources_root = Path(getattr(sys, "_MEIPASS", project_root))
     logger.info(
         "启动拍卖估值助手 v%s (%s) | log_level=%s | data_root=%s",

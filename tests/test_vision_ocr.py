@@ -5,9 +5,55 @@ import numpy as np
 from onnxruntime.capi.onnxruntime_pybind11_state import EPFail
 
 from auction_advisor.vision.ocr import TextDetector, TrtRtxInferSession, TrtTextDetector
+from auction_advisor.events import ScanSettings, ScanUpdate
+from auction_advisor.scanner import ScanWorker
+from auction_advisor.vision.cache import VisionCache
 
 
 class TensorRtProfileTests(unittest.TestCase):
+    def test_normalization_does_not_upcast_wide_crop(self):
+        detector = object.__new__(TrtTextDetector)
+        detector.limit_type = "min"
+        detector.limit_side_len = 736
+        detector.mean = detector.std = None
+        op = detector.get_preprocess(400)
+        crop = np.full((100, 400, 3), 128, dtype=np.uint8)
+        normalized = op.normalize(op.resize(crop))
+        self.assertEqual(normalized.shape, (736, 2944, 3))
+        self.assertEqual(normalized.dtype, np.float32)
+        np.testing.assert_allclose(normalized[0, 0], 128 / 127.5 - 1, atol=1e-6)
+
+    def test_memory_error_resumes_on_cpu(self):
+        self._check_cpu_recovery(None, [MemoryError("Unable to allocate 49.6 MiB"), {}])
+
+    def test_private_commit_guard_skips_gpu_before_inference(self):
+        self._check_cpu_recovery(6 * 1024**3, [{}])
+
+    def _check_cpu_recovery(self, private_bytes, frames):
+        gpu, cpu = object(), object()
+        create = Mock(side_effect=[(gpu, "TRT-RTX0", True, None), (cpu, "CPU", False, None)])
+        vision = Mock(templates=Mock(cards={}), cache=Mock(wraps=VisionCache()))
+        worker = ScanWorker(None, create, vision, Mock(get_cell_ev=lambda tier: 100), None)
+        worker.configure(ScanSettings(ocr_device="trt_rtx:0"))
+        capture = Mock()
+        capture.locate.return_value = {"width": 1920, "height": 1080}
+        capture.grab.return_value = (None, np.zeros((2, 2)))
+        vision.parse_screen.side_effect = frames
+        worker._process_state = Mock(return_value=ScanUpdate("ok", "", ""))
+        worker.stop_event.wait = Mock()
+        worker.stop_event.is_set = lambda: capture.locate.call_count >= 3
+        with (
+            patch("auction_advisor.scanner.is_game_foreground", return_value=True),
+            patch("auction_advisor.scanner.process_private_bytes", return_value=private_bytes),
+            self.assertLogs("auction_advisor.scanner", level="ERROR"),
+        ):
+            worker._scan(capture)
+        vision.cache.activate_ocr.assert_called_once_with(None)
+        self.assertEqual(vision.parse_screen.call_count, len(frames))
+        self.assertEqual([c.args[0] for c in create.call_args_list], ["trt_rtx:0", "cpu"])
+        vision.parse_screen.assert_called_with(None, cpu)
+        worker._process_state.assert_called_once()
+
     def test_detector_caps_only_input_that_would_exceed_the_profile(self):
         detector = object.__new__(TrtTextDetector)
         detector.limit_type = "min"

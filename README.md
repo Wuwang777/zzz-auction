@@ -97,6 +97,7 @@ uv run main.py
 ### 推理设备与辅助设置
 
 - **OCR 推理设备**：在「设置 → OCR 推理设备」中可切换 `CPU`、`DirectML` 或 `TensorRT-RTX`，切换后自动重载模型。
+  - 长时间运行时如遇 TensorRT-RTX 内存持续增长，可选 DirectML。TensorRT-RTX 模式下进程私有提交达到 6 GiB，或 GPU 模式下扫描遇到 `MemoryError`，助手会尝试释放当前引擎并临时切到 CPU，保留原设备设置。警告和错误记录在 `logs/app.log`。
 - **窗口与辅助**：支持配置窗口置顶、画面标注层、藏品保留筛选（Z 级 / S 级）及前台辅助开关（默认关闭，`F4` 快捷键可随时切换）。
 - **本地偏好存储**：界面配置保存在 `logs/ui_prefs.json`，对局日志按 `./logs/{date}/{time}_log.json` 保存在 `logs/`。
 

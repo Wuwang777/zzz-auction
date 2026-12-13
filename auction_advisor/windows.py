@@ -16,6 +16,27 @@ _DIB_RGB_COLORS = 0
 _BI_RGB = 0
 
 
+class _ProcessMemoryCountersEx(ctypes.Structure):
+    _fields_ = [
+        ("cb", wt.DWORD),
+        ("PageFaultCount", wt.DWORD),
+        ("working_set_and_quota", ctypes.c_size_t * 6),
+        ("PagefileUsage", ctypes.c_size_t),
+        ("PeakPagefileUsage", ctypes.c_size_t),
+        ("PrivateUsage", ctypes.c_size_t),
+    ]
+
+
+def process_private_bytes():
+    counters = _ProcessMemoryCountersEx()
+    counters.cb = ctypes.sizeof(counters)
+    if hasattr(ctypes, "windll") and ctypes.windll.psapi.GetProcessMemoryInfo(
+        wt.HANDLE(-1), ctypes.byref(counters), counters.cb
+    ):
+        return counters.PrivateUsage
+    return None
+
+
 class _BITMAPINFOHEADER(ctypes.Structure):
     _fields_ = [
         ("biSize", wt.DWORD),

@@ -1,5 +1,6 @@
 """Capture, recognition and match processing for the desktop interface."""
 
+import gc
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -13,10 +14,11 @@ from .vision.merge import MatchSession
 from .settlement_board import SettlementBoardReader
 from .events import MatchSaved, OcrStatus, ScanSettings, ScanUpdate
 from .pipeline import FramePipeline
-from .windows import is_game_foreground
+from .windows import is_game_foreground, process_private_bytes
 
 
 logger = logging.getLogger(__name__)
+_TRT_PRIVATE_LIMIT = 6 * 1024**3
 
 
 def _scan_period(stage, timer, timing):
@@ -68,7 +70,7 @@ class ScanWorker:
 
     def _scan(self, capture):
         previous = self.options
-        ocr, backend, _, fallback = self.create_ocr(previous.ocr_device)
+        ocr, backend, accelerated, fallback = self.create_ocr(previous.ocr_device)
         reported_backend = backend
         rule = tier_rules.get_tier_rule(previous.tier)
         self.events.put(OcrStatus(backend))
@@ -96,7 +98,10 @@ class ScanWorker:
                     previous.ocr_device,
                     options.ocr_device,
                 )
-                ocr, backend, _, fallback = self.create_ocr(options.ocr_device)
+                self._detach_ocr()
+                ocr = None
+                gc.collect()
+                ocr, backend, accelerated, fallback = self.create_ocr(options.ocr_device)
                 reported_backend = backend
                 self.events.put(OcrStatus(backend))
                 if fallback:
@@ -135,6 +140,17 @@ class ScanWorker:
             preset = settings.SCAN_TIMING
             period = preset["active_period"]
             try:
+                if ocr is None:
+                    # The failed frame's traceback has gone out of scope by now.
+                    gc.collect()
+                    ocr, backend, accelerated, _ = self.create_ocr("cpu")
+                    backend += " (内存保护)"
+                    reported_backend = backend
+                    self.events.put(OcrStatus(backend))
+                if accelerated and backend.startswith("TRT-RTX"):
+                    private = process_private_bytes()
+                    if private is not None and private >= _TRT_PRIVATE_LIMIT:
+                        raise MemoryError(f"进程私有提交已达 {private / 1024**3:.2f} GiB")
                 t_grab0 = time.monotonic()
                 captured_in_foreground = is_game_foreground(rect)
                 img, thumb = capture.grab(rect)
@@ -219,11 +235,29 @@ class ScanWorker:
                 )
                 self.events.put(update)
                 period = _scan_period(last_stage, update.timer, preset)
+            except MemoryError as error:
+                self.session.clear_settlement_observation()
+                last_thumb = None
+                logger.exception("识别内存不足 | backend=%s", backend)
+                if accelerated:
+                    self._detach_ocr()
+                    ocr = None
+                    accelerated = False
+                    self.events.put(ScanUpdate("内存不足，正在切换 CPU", str(error), "#ffb86c"))
+                else:
+                    self.events.put(ScanUpdate("内存不足，稍后重试", str(error), "#ff6666"))
+                    self.stop_event.wait(2.0)
+                continue
             except Exception as error:
                 self.session.clear_settlement_observation()
                 logger.exception("Could not process a captured frame")
                 self.events.put(ScanUpdate("识别出错", str(error), "#ff6666"))
             self.stop_event.wait(max(preset["min_pause"], period - (time.monotonic() - started)))
+
+    def _detach_ocr(self):
+        cache = getattr(self.vision, "cache", None)
+        if cache is not None:
+            cache.activate_ocr(None)
 
     def _process_state(
         self, img, state, stage, rect, started, backend, options,

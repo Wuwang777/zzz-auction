@@ -249,7 +249,16 @@ class TrtRtxInferSession:
         return val.splitlines()
 
 
-class TrtTextDetector(TextDetector):
+class Float32TextDetector(TextDetector):
+    def get_preprocess(self, max_wh):
+        op = super().get_preprocess(max_wh)
+        # RapidOCR 1.4.4 builds float64 vectors, promoting the entire resized image.
+        op.mean = op.mean.astype(np.float32)
+        op.std = op.std.astype(np.float32)
+        return op
+
+
+class TrtTextDetector(Float32TextDetector):
     def __call__(self, img):
         if img is None or self.limit_type != "min":
             return super().__call__(img)
@@ -319,7 +328,7 @@ class SlimRapidOCR(RapidOCR):
         self.text_det = (
             _build_detector_with_session(config["Det"], det_session)
             if det_session is not None
-            else TextDetector(config["Det"])
+            else Float32TextDetector(config["Det"])
         )
 
         self.use_cls = False
