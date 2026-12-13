@@ -322,8 +322,10 @@ class Takeover:
             return "识别耗时过长，等待新画面"
         try:
             if conversion:
+                if update.retention is None:
+                    return "等待确认藏品保留设置"
                 image = _capture_current(rect)
-                if image is None or not action_matches(image, update.retention or (False, False), hint.key):
+                if image is None or not action_matches(image, update.retention, hint.key):
                     return "藏品选择或按钮状态已变化，等待重新识别"
             elif popup or settle_next or age > MAX_FRAME_AGE:
                 if not _same_screen(rect, hint, update.action_patches):

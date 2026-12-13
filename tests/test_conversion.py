@@ -6,7 +6,7 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image, ImageDraw
 
-from auction_advisor.conversion import STAGE, _point, advise, read_dialog
+from auction_advisor.conversion import STAGE, _point, action_matches, advise, read_dialog
 from auction_advisor.scanner import ScanUpdate
 from auction_advisor.executor.click import Takeover
 
@@ -34,6 +34,36 @@ def sample_dialog(z_checked=False, s_checked=False):
 
 
 class ConversionTests(unittest.TestCase):
+    def test_unknown_grade_is_skipped_even_with_retention_enabled(self):
+        # Desaturate the S card without changing its checkbox.
+        image = sample_image()
+        rgb = np.array(image)
+        rgb[(rgb == [212, 173, 67]).all(axis=2)] = 120
+        image = Image.fromarray(rgb)
+        dialog = read_dialog(rgb, lambda _: ([([], "选择物品放入仓库", .99)], None))
+        self.assertIsNone(dialog["items"][1]["rarity"])
+        self.assertTrue(action_matches(image, (False, False), "conversion_next"))
+        self.assertTrue(action_matches(image, (True, True), "conversion_keep_0"))
+        self.assertIs(dialog["items"][1]["selected"], False)
+        self.assertTrue(action_matches(image, (False, True), "conversion_next"))
+        self.assertFalse(action_matches(image, (True, True), "conversion_next"))
+        dialog["items"][0]["selected"] = True
+        _, detail, _, hints = advise(dialog, True, True)
+        self.assertEqual(hints[0].key, "conversion_next")
+        self.assertIn("将被转换", detail)
+        dialog["items"][1]["selected"] = True
+        self.assertEqual(advise(dialog, True, True)[3][0].key, "conversion_next")
+        dialog["items"][1]["selected"] = None
+        self.assertFalse(advise(dialog, True, True)[3])
+
+    def test_unconfirmed_empty_or_only_ambiguous_dialog_never_advances(self):
+        for dialog in (
+            dict(sample_dialog(), confirmed=False),
+            {"confirmed": True, "items": []},
+            {"confirmed": True, "items": [{"index": 0, "rarity": None, "selected": None}]},
+        ):
+            self.assertFalse(advise(dialog, False, False)[3])
+
     def test_z_and_s_settings_are_independent_and_empty_slots_are_ignored(self):
         dialog = sample_dialog()
         self.assertEqual(
@@ -99,6 +129,8 @@ class ConversionTests(unittest.TestCase):
                 captured_in_foreground=True, captured_at=monotonic() + .001,
                 action_hints=advise(sample_dialog(), False, False)[3], retention=(False, False),
             )
+            takeover.process(replace(update, retention=None))
+            click.assert_not_called()
             takeover.process(update)
             self.assertEqual(click.call_count, 1)
             self.assertEqual(click.call_args.args[1].key, "conversion_next")

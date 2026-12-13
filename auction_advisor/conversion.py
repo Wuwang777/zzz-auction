@@ -6,7 +6,7 @@ import re
 import numpy as np
 from PIL import Image
 
-from .action_hints import ActionHint
+from .contracts import ActionHint
 
 
 STAGE = "conversion"
@@ -125,8 +125,10 @@ def action_matches(image, retention, expected_key):
 def advise(dialog, keep_z, keep_s):
     items = dialog["items"]
     targets = {rarity for rarity, enabled in (("Z", keep_z), ("S", keep_s)) if enabled}
-    if not dialog["confirmed"] or not items or any(item["rarity"] is None for item in items):
-        return "正在核对物品转换", "有藏品无法确认，等待下一帧识别。", "#ffd966", ()
+    if not dialog["confirmed"]:
+        return "正在核对物品转换", "无法确认弹窗文字，请检查转换页面。", "#ffd966", ()
+    if not any(item["rarity"] is not None or item["selected"] is not None for item in items):
+        return "正在核对物品转换", "未识别到有效藏品，请手动核对。", "#ffd966", ()
     requested = [item for item in items if item["rarity"] in targets]
     pending = [item for item in requested if item["selected"] is False]
     if pending:
@@ -135,8 +137,18 @@ def advise(dialog, keep_z, keep_s):
         hint = ActionHint(f"conversion_keep_{item['index']}", item["rect"], label)
         confirmed = sum(item["selected"] is True for item in requested)
         return f"建议勾选第 {item['index'] + 1} 格", f"已确认保留 {confirmed}/{len(requested)} 件。", "#ffd966", (hint,)
-    if any(item["selected"] is not True for item in requested):
-        return "等待确认藏品勾选状态", "请确认目标藏品已勾选。", "#ffd966", ()
+    # Leave unknown grades as found. Only an unreadable checkbox needs review.
+    if targets:
+        for item in items:
+            if item["selected"] is not None:
+                continue
+            slot = item["index"] + 1
+            if item["rarity"] is None:
+                return "请手动核对藏品", f"第 {slot} 格品级和勾选状态均不明。", "#ffd966", ()
+            if item["rarity"] in targets:
+                return "等待确认藏品勾选状态", f"请确认第 {slot} 格目标藏品已勾选。", "#ffd966", ()
     hint = ActionHint("conversion_next", NEXT_RECT, "下一步")
     detail = f"已确认保留 {len(requested)} 件目标藏品。" if requested else "当前没有需要按设置保留的藏品。"
+    if targets and any(item["rarity"] is None and item["selected"] is False for item in items):
+        detail += "未勾选的未知品级藏品将被转换。"
     return "建议点击「下一步」", detail, "#55ff88", (hint,)
