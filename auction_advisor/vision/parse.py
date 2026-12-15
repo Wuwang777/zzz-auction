@@ -768,9 +768,19 @@ class VisionAnalyzer:
                 elif _RE_LOW_TIER.search(btxt):
                     state["lobby_tier"] = "low"
                 state["lobby_agent"] = identify_agent(btxt)
-                if "正在匹配" in btxt:
+                compact = btxt.replace(" ", "")
+                if any(s in compact for s in ("正在匹配", "匹配中", "取消匹配", "预计匹配时间")):
                     state["stage"] = "matching"
                     return state
+                # 复用右下角 OCR。大厅标题本身不能证明按钮仍是「匹配」。
+                button_words = []
+                for box, text, _ in bres or []:
+                    cx = sum(p[0] for p in box) / 4 + 860
+                    cy = sum(p[1] for p in box) / 4 + 485
+                    if 1060 <= cx <= 1240 and 660 <= cy <= 712:
+                        button_words.append((cx, text))
+                label = "".join(word for _, word in sorted(button_words)).replace(" ", "")
+                state["lobby_match_visible"] = label in ("匹配", "开始匹配", "重新匹配")
                 state["stage"] = "lobby"
                 return state
             return state

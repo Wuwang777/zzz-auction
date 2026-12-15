@@ -215,6 +215,7 @@ class FramePipeline:
             settle_saved=bool(session.settle_saved),
             settle_can_continue=context.get("settle_can_continue", False),
             buy_continue_reason=buy_continue_reason,
+            lobby_match_visible=state.get("lobby_match_visible", False),
             frame_ms=elapsed_ms,
             backend=backend,
             logged=logged,
