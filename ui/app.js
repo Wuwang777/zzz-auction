@@ -16,6 +16,8 @@ const S = {
   history: [],
   details: {},
   detailId: null,
+  lastViewedId: null,
+  historyPosition: null,
   view: 'hud',
   theme: params.get('theme') || localStorage.getItem('zzz-theme') || 'light',
   paused: false,
@@ -246,6 +248,7 @@ function renderStats() {
     $('#splitBox').innerHTML = '<div class="mini-note">暂无数据</div>';
     $('#hist').innerHTML = '<div class="mini-note">暂无对局记录</div>';
     $('#histCount').textContent = '0 局';
+    renderDetail();
     return;
   }
   const pnl = r => r.my_pnl / 10000;
@@ -304,7 +307,7 @@ function renderStats() {
   $('#histCount').textContent = `${recs.length} 局 · 点击看详情`;
   $('#hist').innerHTML = recs.slice().reverse().map(r => {
     const v = pnl(r);
-    return `<button class="hrow" data-mid="${esc(r.id)}">
+    return `<button class="hrow${r.id === S.lastViewedId ? ' last-viewed' : ''}" data-mid="${esc(r.id)}">
       <div class="l1">
         <span class="ts">${esc((r.ts || '').slice(5, 16).replace('T', ' '))}</span>
         ${r.won ? '<span class="pill go">中标</span>' : '<span class="pill idle">未中标</span>'}
@@ -334,6 +337,19 @@ function renderDetail() {
   if (!d || !rec) {
     listEl.style.display = ''; detEl.style.display = 'none';
     return;
+  }
+  if (listEl.style.display !== 'none' && S.view === 'stats') {
+    const content = $('#content');
+    const row = $('#hist [data-mid="' + CSS.escape(rec.id) + '"]');
+    // 详情打开期间可能新增战绩，优先保留原卡片在视口中的位置。
+    S.historyPosition = {
+      scrollTop: content.scrollTop,
+      offset: row ? row.getBoundingClientRect().top - content.getBoundingClientRect().top : null,
+    };
+    S.lastViewedId = rec.id;
+    $('#hist .last-viewed')?.classList.remove('last-viewed');
+    row?.classList.add('last-viewed');
+    content.scrollTop = 0;
   }
   listEl.style.display = 'none'; detEl.style.display = '';
 
@@ -589,7 +605,19 @@ function openDetail(mid) {
       call('detail', mid)?.then(receive);
     }
   }
-  $('#content').scrollTop = 0;
+}
+
+function backToHistory() {
+  S.detailId = null;
+  renderDetail();
+  const pos = S.historyPosition;
+  S.historyPosition = null;
+  if (!pos) return;
+  const content = $('#content');
+  const row = $('#hist .last-viewed');
+  content.scrollTop = row && pos.offset !== null
+    ? content.scrollTop + row.getBoundingClientRect().top - content.getBoundingClientRect().top - pos.offset
+    : pos.scrollTop;
 }
 
 /* ------------------------------------------------------------ 视图 / 主题 */
@@ -698,7 +726,11 @@ function startDemo() {
 function bind() {
   $('#tabs').addEventListener('click', e => {
     const b = e.target.closest('.tab'); if (!b) return;
-    if (b.dataset.view === 'stats') S.detailId = null;
+    if (b.dataset.view === 'stats' && S.detailId) {
+      if (S.view !== 'stats') setView('stats');
+      backToHistory();
+      return;
+    }
     setView(b.dataset.view);
   });
 
@@ -724,7 +756,7 @@ function bind() {
     const b = e.target.closest('[data-mid]'); if (!b) return;
     openDetail(b.dataset.mid);
   });
-  $('#btnBack').addEventListener('click', () => { S.detailId = null; renderDetail(); });
+  $('#btnBack').addEventListener('click', backToHistory);
 
   const settingsView = $('#v-settings');
   let saveBidTiming = Promise.resolve();

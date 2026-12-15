@@ -125,10 +125,8 @@ def load_history(store):
 
 
 def load_detail(store, match_id):
-    for mid, rec in store.iter_matches():
-        if mid == match_id:
-            return detail_payload(rec)
-    return None
+    rec = store.load_match(match_id)
+    return detail_payload(rec) if rec is not None else None
 
 
 # ---------------------------------------------------------------- 事件转换

@@ -57,15 +57,32 @@ class MatchStore:
         except OSError as error:
             logger.warning("无法保存界面设置 %s：%s", self.prefs_path, error)
 
+    @staticmethod
+    def _read_match(path):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(record, dict):
+                match_id = str(record.get("match_id") or f"match_{path.parent.name}_{path.stem.removesuffix('_log')}")
+                return match_id, record
+        except (OSError, ValueError) as error:
+            logger.warning("无法读取对局记录 %s：%s", path, error)
+        return None
+
     def iter_matches(self):
         for path in sorted(self.root.glob("*/*_log.json")):
-            try:
-                record = json.loads(path.read_text(encoding="utf-8"))
-                if isinstance(record, dict):
-                    match_id = str(record.get("match_id") or f"match_{path.parent.name}_{path.stem.removesuffix('_log')}")
-                    yield match_id, record
-            except (OSError, ValueError) as error:
-                logger.warning("无法读取对局记录 %s：%s", path, error)
+            match = self._read_match(path)
+            if match:
+                yield match
+
+    def load_match(self, match_id):
+        if isinstance(match_id, str) and _RE_MATCH_TS.fullmatch(match_id):
+            path = self.match_path(match_id)
+            if path.is_file():
+                match = self._read_match(path)
+                if match and match[0] == match_id:
+                    return match[1]
+        # 兼容文件名与对局 ID 不一致的旧记录。
+        return next((rec for mid, rec in self.iter_matches() if mid == match_id), None)
 
     def iter_history(self):
         try:

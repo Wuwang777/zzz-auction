@@ -325,6 +325,11 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   font-size:10.5px;color:var(--tx3);
 }
 .hrow .l2 b{font-family:var(--num);color:var(--tx2);font-weight:600}
+.hrow.last-viewed .l2::after{
+  content:"刚刚查看";margin-left:auto;align-self:flex-end;white-space:nowrap;
+  padding:0 6px;border-radius:4px;background:var(--acc-soft);
+  color:color-mix(in srgb,var(--acc) 75%,var(--tx));font-size:10px;font-weight:600;
+}
 
 /* 战绩详情 */
 .dhead{display:flex;align-items:center;gap:8px;margin-bottom:12px}
