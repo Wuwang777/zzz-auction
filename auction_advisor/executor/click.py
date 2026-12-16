@@ -25,6 +25,7 @@ MAX_FRAME_AGE = 1.25
 MAX_RECHECK_AGE = 4.0
 PATCH_SIZE = (56, 20)
 MIN_CLICK_INTERVAL = 0.6
+LOBBY_MATCH_RETRY_SECONDS = 60.0
 VK_F4 = 0x73
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -259,6 +260,7 @@ class Takeover:
         self.last_click = 0.0
         self.context = None
         self.clicked = {}
+        self.lobby_match_retry_at = 0.0
         self.confirmed_popup = None
 
     def set_final_bid_seconds(self, seconds):
@@ -295,6 +297,7 @@ class Takeover:
         if not popup and self.context != context:
             self.context = context
             self.clicked.clear()
+            self.lobby_match_retry_at = 0.0
         hint = next((h for h in update.action_hints if not h.secondary), None)
         if not hint:
             return "等待可执行的建议"
@@ -317,7 +320,14 @@ class Takeover:
         bid = update.action_bid
         now = monotonic()
         age = now - update.captured_at
-        if (popup and popup_id == self.confirmed_popup) or (not popup and bid <= self.clicked.get(key, -1)):
+        retry_match = update.stage == "lobby" and key == "lobby_match" and key in self.clicked
+        if retry_match:
+            # 只接受超时后采集的新帧。Windows 收到点击不代表游戏已开始排队。
+            if update.captured_at < self.lobby_match_retry_at:
+                return "已点击匹配，等待进入匹配队列"
+            if not update.lobby_match_visible:
+                return "匹配超时，等待识别到右下角匹配按钮"
+        elif (popup and popup_id == self.confirmed_popup) or (not popup and bid <= self.clicked.get(key, -1)):
             return "已点击，等待推荐变化"
         if update.captured_at <= self.armed_at or now - self.last_click < MIN_CLICK_INTERVAL:
             return "等待下一帧识别"
@@ -335,7 +345,7 @@ class Takeover:
                 image = _capture_current(rect)
                 if image is None or not action_matches(image, update.retention, hint.key):
                     return "藏品选择或按钮状态已变化，等待重新识别"
-            elif popup or settle_next or buy_continue or age > MAX_FRAME_AGE:
+            elif retry_match or popup or settle_next or buy_continue or age > MAX_FRAME_AGE:
                 if not _same_screen(rect, hint, update.action_patches):
                     return "画面或按钮已变化，等待重新识别"
         except (OSError, ScreenShotError):
@@ -362,6 +372,13 @@ class Takeover:
                     self.confirmed_popup = popup_id
                 else:
                     self.clicked[key] = bid
+                    if key == "lobby_match":
+                        self.lobby_match_retry_at = monotonic() + LOBBY_MATCH_RETRY_SECONDS
+                        if retry_match:
+                            logger.warning(
+                                "自动接管 | 大厅匹配超时，已重试 lobby_match | 间隔下限=%gs",
+                                LOBBY_MATCH_RETRY_SECONDS,
+                            )
                 logger.info("自动接管 | 阶段=%s 动作=%s", update.stage, hint.key)
                 return f"已点击：{hint.label}"
             return result

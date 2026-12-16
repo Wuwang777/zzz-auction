@@ -56,6 +56,7 @@ class ScanUpdate:
     settle_can_continue: bool = False
     final_bid_seconds: int | None = None
     buy_continue_reason: str | None = None
+    lobby_match_visible: bool = False
 
 
 @dataclass(frozen=True)
